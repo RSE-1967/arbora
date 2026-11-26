@@ -1,0 +1,90 @@
+<p align="center">
+  <img src="docs/images/banniere.png" alt="RSE-FS, a fast file manager written in Rust" width="820">
+</p>
+
+<p align="center">
+  <b>English</b> · <a href="README.fr.md">Français</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/RSE-1967/rse-fs/releases/latest"><img src="https://img.shields.io/github/v/release/RSE-1967/rse-fs?label=version" alt="Latest version"></a>
+  <a href="https://github.com/RSE-1967/rse-fs/actions/workflows/ci.yml"><img src="https://github.com/RSE-1967/rse-fs/actions/workflows/ci.yml/badge.svg" alt="Build status"></a>
+  <a href="https://github.com/RSE-1967/rse-fs/releases"><img src="https://img.shields.io/github/downloads/RSE-1967/rse-fs/total?label=downloads" alt="Downloads"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License GPL-3.0"></a>
+  <img src="https://img.shields.io/badge/made%20with-Rust-dea584?logo=rust" alt="Made with Rust">
+</p>
+
+RSE-FS opens your folders instantly and shows what is inside your files before you open
+them: Word, Excel and LibreOffice documents, PDF and images, even old `.doc` and `.xls`
+files, without launching an office suite. It looks like GNOME Files on Linux and follows
+Windows 11 conventions on Windows.
+
+## Download
+
+<p align="center">
+  <a href="https://github.com/RSE-1967/rse-fs/releases/latest/download/RSE-FS-x86_64.AppImage"><img src="https://img.shields.io/badge/Linux-AppImage-2a7ae2?style=for-the-badge&logo=linux&logoColor=white" alt="Download for Linux"></a>
+  &nbsp;
+  <a href="https://github.com/RSE-1967/rse-fs/releases/latest/download/RSE-FS.exe"><img src="https://img.shields.io/badge/Windows-.exe-0078d4?style=for-the-badge&logo=windows11&logoColor=white" alt="Download for Windows"></a>
+</p>
+
+- **Linux**: one file, any distribution. Make it executable (`chmod +x RSE-FS-x86_64.AppImage`)
+  and run it. Gear Lever adds it to your applications menu.
+- **Windows 10 and 11**: one file, nothing to install. The program is not signed yet, so
+  Windows may show "Windows protected your PC": click "More info", then "Run anyway".
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/captures/grille.png" alt="Grid view with the preview pane" width="820">
+</p>
+<p align="center">
+  <img src="docs/captures/colonnes.png" alt="Column view, like the macOS Finder" width="820">
+</p>
+
+## Features
+
+| | |
+|---|---|
+| **Previews** | Images, PDF, `.docx`, `.xlsx`, `.odt`, `.ods`, `.odp`, old `.doc` and `.xls`, text and code, archives. Press Space for a quick look, like on macOS. |
+| **Views** | List, grid with adjustable icon size, and Finder-style columns. |
+| **Everyday work** | Tabs, sorting by several criteria at once, undo, background copies, drag and drop, starred files, cut and copy markers. |
+| **Create** | New text, Markdown, Word, Excel and LibreOffice documents straight from the context menu. |
+| **Archives** | Extract and compress ZIP, tar.gz, tar.xz, tar.zst and 7z. |
+| **Network** | SMB, SFTP, FTP, WebDAV and NFS servers, passwords kept in the system keyring. |
+| **Fits your desktop** | Follows GNOME settings live (theme, hidden files, sorting, click policy), shares the trash and bookmarks with Nautilus, can replace it as the default file manager. |
+| **Languages** | English, French, German and Italian, picked from your system. |
+
+## Build from source
+
+You need Rust 1.80 or newer ([rustup.rs](https://rustup.rs)).
+
+```sh
+git clone https://github.com/RSE-1967/rse-fs.git
+cd rse-fs
+cargo build --release      # the program: target/release/rse-fs
+./build-appimage.sh        # or a Linux AppImage
+./build-windows.sh         # or a Windows .exe, built from Linux
+```
+
+The full guide (in French) covers every feature, all keyboard shortcuts and how to replace
+Nautilus: [docs/GUIDE.md](docs/GUIDE.md). How the code is organised:
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## How it was made
+
+I teach at a vocational school in French-speaking Switzerland. I wanted a file manager
+that shows the old Word and Excel files my colleagues send me without opening an office
+suite, and that starts instantly. RSE-FS was written with the help of an AI assistant
+(Claude). I designed it, tested it daily and decided every feature.
+
+## Feedback
+
+Bug reports and ideas are welcome in [Issues](https://github.com/RSE-1967/rse-fs/issues).
+A screenshot and the version (`./RSE-FS-x86_64.AppImage --version`) help a lot.
+
+## License
+
+© 2026 Roberto Segalla (RSE). RSE-FS is free software under the
+[GNU General Public License v3.0](LICENSE): you may use, study, modify and share it, as long
+as modified versions stay under the GPL-3.0 with their source code. It comes with no
+warranty. Third-party libraries keep their own open source licenses.

@@ -1,0 +1,448 @@
+# Architecture de RSE-FS
+
+Ce document s'adresse à qui veut lire, corriger ou compléter le code. L'utilisation de
+l'application est décrite dans le [guide complet](GUIDE.md).
+
+RSE-FS a été créé par Roberto Segalla (RSE), sous licence GPL-3.0
+(`LICENSE`). Les constantes `app::AUTHOR` et `app::APP_NAME`, et les champs `authors` et
+`license` de `Cargo.toml` portent ces informations ; la fenêtre « À propos »
+(`about_ui`) les affiche avec le résumé de la licence.
+
+Identifiants (`desktop.rs`) : `APP_ID` = `rse-fs` (raccourci `rse-fs.desktop`, icône,
+identifiant de fenêtre Wayland, que GNOME relie au raccourci pour l'icône du dock),
+`APP_DIR` = `rse-fs` (`~/.config/rse-fs`, `~/.local/share/rse-fs`). Dans un Flatpak,
+l'identifiant de fenêtre est `FLATPAK_ID` et le raccourci n'est pas écrit par
+l'application. L'ancien nom « fichiers » est repris une fois : `migrate_old_name`
+renomme les dossiers de préférences et de données, `ensure_desktop_entry` retire
+l'ancien raccourci et transfère le réglage « gestionnaire par défaut ». L'attribut
+du trousseau reste `fichiers`, pour retrouver les mots de passe déjà enregistrés.
+
+Publication : `.github/workflows/` (vérification à chaque envoi, AppImage et .exe à
+chaque étiquette `v*`), `packaging/rse-fs.metainfo.xml` (fiche AppStream),
+`packaging/flatpak/rse-fs.yml.in` et `preparer-flathub.sh` (Flathub).
+
+Sommaire : [Vue d'ensemble](#vue-densemble) · [Une image, pas à pas](#une-image-pas-à-pas) ·
+[Fils de travail](#fils-de-travail) · [Modules](#modules) · [Performances](#performances) ·
+[Traductions](#traductions) · [Ajouter une fonction](#ajouter-une-fonction) · [Tests](#tests) · [Dépannage](#dépannage)
+
+## Vue d'ensemble
+
+RSE-FS est un seul programme Rust, sans bibliothèque C à part celles de la fenêtre
+(OpenGL, Wayland ou X11 sous Linux). L'interface est dessinée avec egui 0.29, en mode
+« immédiat » : à chaque image, tout l'écran est redécrit à partir de l'état du programme.
+Il n'y a pas de widgets qui vivent d'une image à l'autre comme dans GTK.
+
+Ce mode de dessin impose deux règles, suivies dans tout le code :
+
+1. **Une image doit être courte** (moins de 16 ms pour 60 images par seconde). Rien de
+   lent ne se fait donc pendant le dessin : disque, réseau, décodage d'images et
+   processus externes partent dans des fils de travail.
+2. **On ne modifie pas l'état pendant qu'on le dessine.** Un clic ajoute une `Action` à
+   une liste ; les actions sont appliquées après le dessin.
+
+L'état complet tient dans la structure `FileManager` (`src/app.rs`) : dossier affiché,
+éléments lus, sélection, onglets, dialogues ouverts, canaux vers les fils de travail.
+
+## Une image, pas à pas
+
+`FileManager::update` est appelée par eframe à chaque image. Elle fait, dans l'ordre :
+
+1. **Lecture des résultats en attente** : réglages du système, icônes, miniatures,
+   réseau, aperçu, comptages, dossier lent, copies terminées (`poll_background`,
+   `poll_jobs`, `poll_network`). Ces lectures utilisent `try_recv` : elles ne bloquent
+   jamais.
+2. **Clavier** : `handle_keys` traduit les raccourcis en actions.
+3. **Dessin** : barre latérale, barre d'outils, aperçu à droite, zone centrale, bulles
+   d'état et de progression, dialogues. Chaque partie reçoit `&mut Vec<Action>`.
+4. **Application des actions** : `apply` exécute chaque action (naviguer, copier,
+   renommer…) et peut lancer de nouveaux travaux en arrière-plan.
+
+Quand un fil de travail termine, il appelle `ctx.request_repaint()` : egui dessine une
+nouvelle image, et l'étape 1 récupère le résultat. Sans activité, aucune image n'est
+dessinée et l'application ne consomme rien.
+
+```
+ clavier, souris ──► dessin ──► Vec<Action> ──► apply ──► état (FileManager)
+                       ▲                          │
+                       │                          ▼
+            try_recv ◄─┴──── canaux mpsc ◄──── fils de travail
+```
+
+## Fils de travail
+
+| Travail | Où | Déclenché par |
+|---|---|---|
+| Lecture d'un dossier | `reload_inner` (`app.rs`) | chaque navigation ou rechargement |
+| Colonnes de gauche (vue en colonnes) | `columns_view`, `col_rx` | colonne absente ou à relire |
+| Aperçu du fichier sélectionné | `preview_tx` / `preview.rs` | changement de sélection |
+| Miniatures (2 à 6 fils, la plus récente d'abord) | `thumbs.rs` | vignettes visibles en vue grille |
+| Nombre d'éléments des sous-dossiers | `count_children` | après la lecture d'un dossier |
+| Copies et déplacements | `ops.rs` | coller, glisser-déposer, Déplacer vers… |
+| Compression et extraction | `spawn_task`, `poll_tasks` (`archive.rs`) | menus Compresser et Extraire, double clic |
+| Barre latérale (signets, disques) | `refresh_sidebar` | toutes les 5 s au plus |
+| Index des applications | `apps::AppIndex::build` | démarrage |
+| Applications pour un type de fichier | `request_open_info` (un fil, dernière demande seulement) | changement de sélection |
+| Index du thème d'icônes | `icons.rs` | démarrage, changement de thème |
+| Réglages du système | `theme::spawn_watcher` (+ processus `dconf watch` sous GNOME) | notification de GNOME ; toutes les 3 s ailleurs |
+| Surveillance du dossier affiché | `watch.rs` | toutes les 700 ms (2 s pour un partage réseau) |
+| Préparation au démarrage | `theme::prefetch_*`, `icons::prefetch` | lancement, avant la fenêtre |
+| Découverte et connexion réseau | `network.rs` | vue Réseau, Se connecter |
+| Service D-Bus FileManager1 | `fm1.rs` | démarrage (Linux) |
+
+Deux mécanismes évitent d'afficher un résultat périmé :
+
+- **Numéro de demande** : l'aperçu (`preview_gen`), les comptages (`dir_gen`) et la
+  lecture des dossiers (`load_gen`) portent un numéro. Un résultat dont le numéro n'est
+  plus le dernier est ignoré. Le fil de l'aperçu saute même les demandes dépassées.
+- **Attente courte** : la lecture d'un dossier est attendue 60 ms au plus
+  (`recv_timeout`). Un dossier local arrive dans ce délai, et le code qui suit (par
+  exemple sélectionner le fichier qu'on vient de créer) fonctionne comme avec une lecture
+  directe. Un dossier lent arrive plus tard, sans bloquer la fenêtre.
+
+Les copies (`ops::Running`) partagent avec l'interface deux compteurs atomiques : les
+octets copiés et la taille totale. La bulle de progression les lit à chaque image. Le
+bouton Annuler lève un drapeau atomique que la copie vérifie à chaque mégaoctet.
+
+## Modules
+
+| Fichier | Rôle | Tests |
+|---|---|---|
+| `main.rs` | démarrage, ligne de commande, langue, options de la fenêtre | |
+| `i18n.rs` | langue du système, macros `t!` et `tf!`, dates et tailles traduites | oui |
+| `i18n/table.rs` | table des traductions (français, anglais, allemand, italien) | |
+| `app.rs` | interface complète, actions, onglets, glisser-déposer, annulation | |
+| `ops.rs` | copies et déplacements en arrière-plan, plan des noms, annulation | oui |
+| `fs_ops.rs` | lecture des dossiers, corbeille, copie, ZIP, ouverture | |
+| `natural.rs` | tri naturel et clé de recherche sans accents | oui |
+| `kinds.rs` | types de fichiers d'après l'extension | |
+| `preview.rs` | construction et affichage des aperçus | |
+| `office_parse.rs` | analyse des .docx et .xlsx (XML lu à la main) | oui |
+| `odf.rs` | analyse des .odt, .ods, .odp vers les mêmes modèles | oui |
+| `legacy.rs` | anciens .doc et .xls : conteneur OLE2, texte Word, classeur Excel (BIFF8) | oui |
+| `office.rs` | dessin des pages Word et des feuilles Excel | |
+| `docthumb.rs` | miniatures Word et Excel dessinées en pixels | |
+| `create.rs` | création des fichiers texte, Office et OpenDocument | |
+| `thumbs.rs` | file des miniatures et fils de travail | |
+| `thumbcache.rs` | cache freedesktop `~/.cache/thumbnails` (MD5, PNG) | oui |
+| `icons.rs` | icônes du thème, rendues à la taille exacte de l'écran | |
+| `theme.rs` | styles Adwaita, Breeze, Windows 11, macOS ; polices ; surveillance | |
+| `desktop.rs` | détection du système, thèmes d'icônes, intégration par défaut | oui |
+| `gnome.rs` | réglages GNOME et Nautilus, signets, fichiers récents, dates | oui |
+| `apps.rs` | applications installées, associations de types, terminal | oui |
+| `favorites.rs` | favoris | oui |
+| `network.rs` | partages réseau avec `gio` | oui |
+| `fm1.rs` | service D-Bus « Afficher dans le dossier » (Linux) | |
+| `watch.rs` | mise à jour automatique du dossier affiché | oui |
+| `settings.rs` | préférences : lecture et écriture du fichier | oui |
+| `sorting.rs` | tri sur plusieurs critères (`SortChain`) | oui |
+| `dialog.rs` | boîtes de question au style de GNOME (AdwAlertDialog) | |
+| `archive.rs` | reconnaissance, extraction et compression des archives | oui |
+| `builtin_icons.rs` | icônes de fichiers intégrées (Windows, macOS, Linux sans thème), icônes symboliques manquantes (vue en colonnes) | |
+
+Les modules marqués « oui » ne dépendent pas de l'interface : leurs tests tournent sans
+écran avec `cargo test`.
+
+### Dépendances
+
+| Crate | Usage |
+|---|---|
+| eframe, egui_extras | fenêtre et interface, chargement des images |
+| image | décodage des images et des miniatures |
+| resvg | rendu des icônes SVG à la bonne taille (net en HiDPI) |
+| hayro | rendu des PDF en pur Rust |
+| zip | lecture et écriture des documents Office et des archives |
+| dirs | dossiers personnels (Documents, Téléchargements…) |
+| chrono | dates locales |
+| zbus (Linux) | D-Bus en pur Rust : thème du portail, FileManager1 |
+| trash (Windows, macOS) | corbeille du système |
+
+## Performances
+
+### Vues virtualisées
+
+`list_view` et `grid_view` ne créent que les éléments visibles. La structure `Geom`
+calcule la place de n'importe quel élément à partir de son rang :
+
+```rust
+rect(k) = origine + (colonne × pas_x, rangée × pas_y)
+```
+
+La vue réserve la hauteur totale (`allocate_space`), puis parcourt seulement
+`geom.range(zone_visible)`. Le même calcul sert au lasso : seules les rangées touchées par
+le rectangle sont examinées. Le départ du lasso est mémorisé par rapport au contenu, il
+suit donc le défilement.
+
+En grille, chaque case est mise en page par `tile_layout` : rectangle de l'icône, nom
+(mise en page en cache) et zone sensible `hit`, qui entoure l'icône et le nom au plus
+près. Seule cette zone reçoit les clics, le survol et le dépôt ; le lasso utilise la
+case réduite de `Geom::inset`.
+
+Le fond de la vue est enregistré **avant** les éléments (`ui.interact` sur toute la zone
+visible). egui donne la priorité au dernier enregistré : un élément gagne là où il est, le
+fond reçoit tout le reste, y compris les espaces entre les vignettes.
+
+### Démarrage
+
+`main` lance trois travaux avant de créer la fenêtre, qui prend elle-même 100 à 300 ms
+(OpenGL, Wayland) :
+
+- `theme::prefetch_fonts` : index des polices installées (nom de fichier vers chemin).
+  Les dossiers sont parcourus sans appel système par fichier (`DirEntry::file_type`).
+- `theme::prefetch_system` : premiers réglages du système (`gsettings`, portail).
+- `icons::prefetch` : index du thème d'icônes par défaut.
+
+Chaque résultat est déposé dans un `static Mutex<Option<Receiver<…>>>` que le code de
+l'interface reprend ensuite. Quand l'interface en a besoin, le travail est en général
+déjà fini.
+
+### Mise à jour automatique
+
+`watch.rs` compare la date de modification du dossier affiché, que le système change à
+chaque ajout, retrait ou renommage. En cas de changement, `poll_background` relit le
+dossier en mode discret (`soft_reload`) : l'ancien contenu reste affiché pendant la
+lecture et l'aperçu du fichier sélectionné est gardé (`keep_preview`). La date lue au
+moment du chargement (`loaded_mtime`) évite une seconde lecture après nos propres
+opérations.
+
+### Aperçu PDF net
+
+`preview::show` calcule la largeur affichée de la page en pixels de l'écran
+(points × `pixels_per_point`) et la note dans la mémoire d'egui (`PDF_PX_ID`).
+`FileManager::check_pdf_size` compare avec la largeur du rendu : au-delà de 12 %
+d'écart, la page est redessinée par le fil de l'aperçu à la bonne taille. La texture
+est ainsi affichée pixel pour pixel, sans réduction floue ou crénelée.
+
+### Miniatures
+
+Les demandes vont dans une pile commune aux fils de travail : la plus récente est
+traitée d'abord, donc les vignettes visibles avant celles déjà dépassées. Chaque
+demande porte le numéro du dossier (`Thumbs::gen`) ; celles d'un dossier quitté sont
+abandonnées. `Thumbs::poll` crée au plus 12 textures par image.
+
+### Documents LibreOffice
+
+`odf.rs` lit `styles.xml` puis `content.xml`. Les styles sont rangés par
+« famille/nom » et résolus en suivant leurs parents jusqu'au style par défaut de la
+famille. Les tailles relatives (« 130% ») sont calculées par rapport au parent. Les
+documents donnent un `DocModel` (Writer, Impress) ou un `SheetModel` (Calc), dessinés
+par `office.rs` comme pour Word et Excel. Dans Calc, le texte des cellules est celui
+que LibreOffice a enregistré pour l'affichage : aucun format de nombre à recalculer.
+
+### Anciens formats Office
+
+`legacy.rs` lit d'abord le conteneur OLE2 (`Cfb`) : en-tête, table d'allocation des
+secteurs, répertoire, et mini-flux pour les petits flux. Ensuite :
+
+- **Word** : le FIB donne l'emplacement de la table des morceaux (*piece table*), qui
+  dit où se trouve chaque morceau du texte et s'il est en 8 bits (Windows-1252) ou en
+  UTF-16. Les propriétés de paragraphe (PAPX) disent si un paragraphe est dans un
+  tableau, s'il termine une ligne, son style de titre et son alignement.
+- **Excel** : le flux `Workbook` est une suite d'enregistrements BIFF. La partie
+  globale donne les polices, formats de nombres, styles de cellules (XF), palette, la
+  table des chaînes partagées (qui peut continuer dans des enregistrements CONTINUE)
+  et la position de chaque feuille. Les valeurs sont mises en forme par
+  `office_parse::format_number`, comme pour .xlsx.
+
+Les tests utilisent deux fichiers enregistrés par LibreOffice, dans `tests/fixtures/`.
+
+### Tri sur plusieurs critères
+
+`sorting::SortChain` est une liste de 1 à 4 niveaux (critère et sens). `compare`
+parcourt les niveaux jusqu'au premier qui départage, puis le nom en dernier recours.
+Les éléments exposent leurs valeurs par le trait `Sortable` (implémenté pour `Entry`) :
+clé de nom précalculée, libellé de type statique, taille, date. Le tri d'un dossier de
+50 000 éléments ne fait donc aucune allocation. Toute modification passe par
+`FileManager::set_sort`, qui trie, puis enregistre la chaîne dans les préférences
+(`tri = type+,date-,nom+`).
+
+### Taille des icônes de la grille
+
+`grid_icon_px()` rend `settings.grid_icon` (préférence `taille_icones_grille`), ou la
+taille de GNOME si elle vaut 0. Les tailles passent par les crans de `GRID_ZOOM` (32 à
+256 px) : chaque taille d'icône est rastérisée une fois et gardée, une taille libre
+en créerait une nouvelle à chaque pas du geste. Les miniatures (256 px) sont seulement
+mises à l'échelle.
+
+Ctrl+plus, Ctrl+moins et Ctrl+0 arrivent par `handle_keys` (`Action::GridZoom`,
+`GridZoomReset`) ; le zoom de toute l'interface d'egui sur ces touches est coupé dans
+`FileManager::new`. Ctrl+molette et le pincement donnent `zoom_delta`, accumulé dans
+`zoom_acc` par `wheel_zoom` : un cran chaque fois que le geste dépasse 15 %. La
+glissière du menu de tri envoie `GridZoomSet`. Après chaque changement, la sélection
+est ramenée à l'écran.
+
+### Vue en colonnes
+
+`ViewMode::Columns`, dessinée par `columns_view`. Les colonnes vont de `col_root`
+jusqu'au dossier affiché (`column_dirs`). `col_root` ne change pas tant qu'on reste
+dans son arbre ; sinon `sync_col_root` (appelé à chaque chargement) repart du dossier
+personnel, ou du dossier affiché s'il est ailleurs, dans la corbeille ou dans une vue
+spéciale (`column_root`).
+
+La dernière colonne est le dossier affiché : `entries`, `visible()`, la sélection
+multiple et le glisser-déposer, comme les autres vues. Les colonnes de gauche viennent
+de `col_cache`, rempli par des fils (`col_tx` / `col_rx`, relevé dans
+`poll_background`). `col_fresh` note les colonnes déjà relues depuis le dernier
+chargement : on ne relit pas à chaque image, mais une actualisation, un changement de
+fichiers cachés ou une navigation relit tout, en gardant l'ancien contenu à l'écran en
+attendant. Le cache ne garde que les colonnes affichées. Chaque colonne est une
+`ScrollArea` verticale virtualisée par `Geom`, identifiée par son dossier : elle garde
+sa position de défilement.
+
+Les clics passent par `column_clicks` : un dossier s'ouvre au premier clic
+(`Action::Open`), un fichier d'une colonne de gauche donne `Action::ColumnSelect`
+(aller dans ce dossier, puis sélectionner le fichier). Comme la lecture d'un dossier
+peut arriver après coup, la sélection voulue attend dans `pending_select` et
+`finish_load` l'applique (même mécanisme pour « remonter et garder sélectionné le
+dossier d'où l'on vient »). → appelle `Action::ColumnEnter`, ← appelle `go_up`.
+
+### Onglets
+
+`FileManager` garde l'état de l'onglet actif dans ses propres champs (`current`,
+`back`, `selection`…). `tabs[tab]` n'en est qu'une copie, mise à jour au changement
+d'onglet (`snapshot`). Chaque `Tab` a un identifiant stable (`id`) : c'est lui qui
+identifie l'onglet pour egui, si bien qu'un onglet qu'on glisse reste « tenu » même
+quand sa place dans la liste change. Les onglets fermés vont dans `closed_tabs`
+(Ctrl+Maj+T) ; les dossiers des onglets sont enregistrés à la fermeture
+(`onglets = …`) et rouverts par `restore_tabs`.
+
+### Autres choix
+
+- **Clé de tri précalculée** (`Entry::key`, `natural.rs`) : le tri compare des chaînes
+  déjà prêtes, sans allocation, et la recherche n'alloue rien par fichier.
+- **Icônes** : chaque icône est rendue une fois par taille en pixels, puis retrouvée par
+  son nom sans allocation (`Icons::raster`).
+- **Noms des vignettes** : le raccourci au milieu (« Rapport trim…tre 2.pdf ») est cherché
+  par dichotomie une seule fois par nom et par largeur, puis gardé en cache.
+- **Chemins système** : la corbeille et les dossiers personnels sont calculés une fois
+  (`OnceLock`).
+- **Réglages GNOME** : `dconf watch /` prévient à chaque changement. Le processus est
+  arrêté à la fermeture (`Drop for FileManager`). Sans dconf, retour à la lecture toutes
+  les 3 secondes.
+- **Molette** : `raw_input_hook` double les pas de la molette (unités « ligne ») avant
+  qu'egui ne les traite. Le pavé tactile, qui envoie des points, n'est pas touché.
+- **Copies** : la taille totale est calculée dans le fil de copie. Un déplacement sur le
+  même disque est un simple renommage, sans parcours du dossier.
+- **Compilation** : `lto = "fat"` et `codegen-units = 1` en version finale. En
+  développement, les dépendances sont optimisées (`[profile.dev.package."*"]`) pour que
+  les PDF et les images restent rapides avec `cargo run`.
+
+### Mesurer
+
+```
+FICHIERS_DEBUG=1 cargo run --release
+```
+
+Le terminal affiche la durée de lecture de chaque dossier et chaque image qui dépasse
+16 ms, avec le nombre d'éléments et la vue utilisée.
+
+## Traductions
+
+Le français est la langue du code : chaque texte affiché est écrit en français, dans
+une macro. `t!("Ouvrir")` rend un `&'static str` ; `tf!("« {} » créé", nom)` rend un
+`String` avec les valeurs. La macro passe par `i18n::tr`, qui cherche la ligne du texte
+dans `i18n/table.rs` (index `HashMap` construit une fois) et rend la colonne de la
+langue active. En français, aucune recherche n'est faite. Un texte absent de la table
+s'affiche en français.
+
+La langue active est un `AtomicU8` : `i18n::apply` le règle au démarrage (`main.rs`,
+d'après les préférences ou le système) et quand on change la langue dans les
+Préférences. Comme l'interface est redessinée à chaque image, tout suit aussitôt. Ce
+qui est gardé en mémoire (barre latérale, aperçu, nom du terminal) est recalculé à ce
+moment.
+
+Dans une traduction, `{}` prend les valeurs dans l'ordre ; `{0}`, `{1}`… permettent de
+les mettre dans un autre ordre. Les dates courtes (`i18n::day_month`), le format des
+dates détaillées et les unités de taille dépendent aussi de la langue.
+
+Ajouter un texte : l'écrire dans `t!` ou `tf!`, puis ajouter sa ligne dans
+`i18n/table.rs`. Le test `table_complete` relit les sources et signale tout texte
+sans traduction ; `table_coherent` vérifie qu'aucune langue ne manque et que les `{}`
+sont aussi nombreux partout.
+
+Ajouter une langue : une colonne de plus dans `table.rs`, une variante dans `Lang`
+(avec `code`, `native_name`, `from_code`), les mois dans `months`. Ne jamais traduire
+les clés des préférences, les identifiants egui ni les valeurs comparées dans le code.
+
+## Ajouter une fonction
+
+### Un nouveau type de fichier à créer
+
+1. `create.rs` : ajouter une variante à `NewKind` et l'inscrire dans `NewKind::ALL`.
+   Compléter les méthodes `label`, `icon`, `extension`, `default_name`,
+   `accepts_content`, puis la fonction `create`, qui écrit le fichier (voir
+   `write_docx` ou `write_ods` pour un format en archive ZIP).
+2. Le menu Nouveau document se met à jour seul (`new_document_items` parcourt
+   `NewKind::ALL`). La liste se déplie dans le menu même plutôt que dans un sous-menu
+   egui : près du bord de l'écran, celui-ci se plaçait par-dessus le menu.
+
+### Un nouvel aperçu
+
+1. `kinds.rs` : reconnaître l'extension si elle n'a pas encore de catégorie.
+2. `preview.rs` : ajouter une variante à `Content` si aucune ne convient, la remplir dans
+   `build_page` et la dessiner dans `show`. `build_page` tourne dans le fil de l'aperçu :
+   on peut y lire et décoder sans retenue, mais on n'y touche pas à l'interface.
+
+### Une nouvelle préférence
+
+1. `settings.rs` : ajouter le champ à `Settings`, sa valeur par défaut, sa ligne dans
+   `parse` et dans `to_text`. Compléter le test `aller_retour`.
+2. `app.rs`, `prefs_ui` : ajouter le contrôle dans le bon groupe. Les changements
+   sont détectés en comparant avec la copie de départ, puis enregistrés.
+3. Utiliser `self.settings.champ` là où le réglage agit.
+
+Un réglage commun avec Nautilus passe en plus par `Shared` : conversion avec
+`GnomeSettings` et `Settings`, et clé gsettings dans `gsettings_changes`. Sous GNOME,
+il est écrit par `gsettings` dans un fil ; ailleurs, dans le fichier de préférences.
+
+### Une nouvelle question à l'utilisateur
+
+Utiliser `dialog::alert` : titre, texte, boutons (`Look::Normal`, `Suggested` ou
+`Destructive`), bouton d'annulation (Échap) et bouton par défaut (Entrée, à laisser à
+`None` pour une action irréversible). La fonction renvoie le numéro du bouton choisi.
+Elle est appelée à chaque image tant que la question est ouverte ; un champ de saisie
+s'ajoute avec `dialog::entry` dans la fermeture `content`. Le voile qui assombrit la
+fenêtre retient les clics : rien d'autre n'est cliquable pendant la question.
+
+### Une nouvelle action
+
+1. `app.rs` : ajouter une variante à l'énumération `Action`.
+2. La produire dans un menu (`item_menu`, `background_menu`) ou dans `handle_keys`.
+3. La traiter dans `FileManager::apply`. Si le travail peut être lent, le lancer dans un
+   fil et récupérer le résultat dans `poll_background`, comme pour la compression.
+4. Si elle modifie des fichiers, ajouter une variante à `ops::Undo` pour Ctrl+Z.
+
+## Tests
+
+```
+cargo test
+```
+
+Sur GitHub, `.github/workflows/ci.yml` compile et teste sous Linux et compile sous
+Windows à chaque envoi sur `main`. `release.yml` part d'une étiquette `v*` : il construit
+l'AppImage (Ubuntu 22.04, pour rester compatible avec les distributions plus anciennes)
+et le .exe (compilateur MSVC, bibliothèques C intégrées), puis crée la version.
+
+Les tests couvrent ce qui se vérifie sans écran : traductions complètes, tri naturel, copies et déplacements
+(dossier temporaire, interruption, noms en double), analyse Word et Excel, cache des
+miniatures, réglages GNOME, fichiers .desktop et associations, favoris, réseau.
+
+L'interface se vérifie à la main. Liste de contrôle après une modification de `app.rs` :
+
+- ouvrir un dossier de plusieurs milliers de fichiers et faire défiler en liste, en grille et en colonnes ;
+- vue en colonnes : descendre de quatre niveaux au clavier (→), revenir (←), cliquer un
+  fichier dans une colonne de gauche, glisser un fichier dans le vide d'une colonne ;
+- clic droit sur un élément, puis dans le vide entre deux vignettes ;
+- lasso de haut en bas avec défilement automatique, puis Ctrl+lasso ;
+- glisser un fichier sur un dossier, sur la barre latérale, sur un onglet ;
+- copier un gros dossier, annuler, puis Ctrl+Z après une copie terminée ;
+- ouvrir trois onglets, en fermer un, passer de l'un à l'autre avec Ctrl+Tab.
+
+## Dépannage
+
+| Symptôme | Piste |
+|---|---|
+| Fenêtre vide sous GNOME | le fond arrondi est peint dans une place réservée avant les panneaux (`bg_slot` dans `update`) ; ne pas le peindre après |
+| Icônes floues | vérifier que l'icône passe par `Icons::raster` (rendu à la taille en pixels), pas par le chargeur d'images d'egui |
+| Icône symbolique noire | `desktop::recolor_symbolic` doit trouver la couleur du SVG ; ajouter la teinte à la liste |
+| Navigation lente | lancer avec `FICHIERS_DEBUG=1` et regarder si c'est la lecture du dossier ou le dessin |
+| « Afficher dans le dossier » ouvre Nautilus | Nautilus tournait déjà : se déconnecter et se reconnecter |
