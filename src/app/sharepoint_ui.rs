@@ -52,7 +52,7 @@ struct SpAsk {
     reply: mpsc::Sender<Option<String>>,
 }
 
-/// « /home/rse/SharePoint/Cours » -> « ~/SharePoint/Cours »
+/// « /home/prof/SharePoint/Cours » -> « ~/SharePoint/Cours »
 fn short_home(p: &Path) -> String {
     match dirs::home_dir().and_then(|h| p.strip_prefix(&h).ok().map(|r| r.to_path_buf())) {
         Some(rest) => format!("~/{}", rest.display()),

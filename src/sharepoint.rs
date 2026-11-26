@@ -777,8 +777,8 @@ mod tests {
     fn adresses() {
         let c = |u: &str| clean_site_url(u);
         assert_eq!(
-            c("https://cejefdivart.sharepoint.com/sites/cdes-gc/CDES-A_26-30/Documents%20partages/Forms/AllItems.aspx").as_deref(),
-            Some("https://cejefdivart.sharepoint.com/sites/cdes-gc/CDES-A_26-30")
+            c("https://ecole.sharepoint.com/sites/enseignants/Classe-A/Documents%20partages/Forms/AllItems.aspx").as_deref(),
+            Some("https://ecole.sharepoint.com/sites/enseignants/Classe-A")
         );
         assert_eq!(c("https://ecole.sharepoint.com/sites/Equipe/Shared%20Documents/Forms/AllItems.aspx?x=1").as_deref(), Some("https://ecole.sharepoint.com/sites/Equipe"));
         assert_eq!(c("https://ecole.sharepoint.com/sites/Equipe/Cours/Forms/AllItems.aspx").as_deref(), Some("https://ecole.sharepoint.com/sites/Equipe"));
@@ -794,7 +794,7 @@ mod tests {
             remote: "sp-cours-elec".into(),
             site_url: "https://ecole.sharepoint.com/sites/Elec".into(),
             subpath: "2026".into(),
-            mount_point: PathBuf::from("/home/rse/SharePoint/Cours élec"),
+            mount_point: PathBuf::from("/home/prof/SharePoint/Cours élec"),
             read_only: true,
             auto_mount: true,
         };
@@ -803,7 +803,7 @@ mod tests {
 
     #[test]
     fn reprise_ancienne_application() {
-        let t = "[[mounts]]\nname = \"Cours\"\nremote = \"sp-cours\"\nsite_url = \"https://e.sharepoint.com/sites/C\"\nsubpath = \"\"\nmount_point = \"/home/rse/SharePoint/Cours\"\nread_only = false\nauto_mount = true\n\n[[mounts]]\nname = \"Vide\"\n";
+        let t = "[[mounts]]\nname = \"Cours\"\nremote = \"sp-cours\"\nsite_url = \"https://e.sharepoint.com/sites/C\"\nsubpath = \"\"\nmount_point = \"/home/prof/SharePoint/Cours\"\nread_only = false\nauto_mount = true\n\n[[mounts]]\nname = \"Vide\"\n";
         let l = parse_old_toml(t);
         assert_eq!(l.len(), 1);
         assert_eq!(l[0].remote, "sp-cours");

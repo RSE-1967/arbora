@@ -11,3 +11,8 @@
 *.swp
 .DS_Store
 Thumbs.db
+
+# Données locales qui ne doivent jamais partir sur GitHub
+*.log
+rclone.conf
+.env
