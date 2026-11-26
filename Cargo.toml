@@ -1,0 +1,48 @@
+[package]
+name = "rse-fs"
+version = "1.1.0"
+edition = "2021"
+rust-version = "1.80"
+authors = ["Roberto Segalla (RSE)"]
+license = "GPL-3.0-only"
+description = "Gestionnaire de fichiers en Rust (egui) avec aperçu rapide et création de documents"
+
+[dependencies]
+eframe = "0.29"
+egui_extras = { version = "0.29", features = ["file", "image", "svg"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp", "ico", "tiff"] }
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
+dirs = "5"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+# Langue du système (Windows, macOS ; sous Linux, les variables LANG…)
+sys-locale = "0.3"
+# Rendu PDF en pur Rust
+hayro = "0.5"
+# Rendu des icônes SVG à la taille exacte de l'écran
+resvg = "0.45"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Lecture du mode sombre et de la couleur d'accent (D-Bus en pur Rust)
+zbus = "5"
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+# Corbeille du système (Windows, macOS)
+trash = "5"
+
+# Intègre l'icône dans le .exe Windows (voir build.rs)
+[build-dependencies]
+winresource = "0.1"
+
+# Version finale : optimisation maximale. L'optimisation du programme entier (lto)
+# et une seule unité de compilation rendent l'application plus rapide et plus petite,
+# au prix d'une compilation plus longue (quelques minutes).
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
+
+# Pendant le développement (cargo run), les bibliothèques sont optimisées :
+# le rendu des PDF et des images reste fluide, et seul notre code se recompile vite.
+[profile.dev.package."*"]
+opt-level = 2

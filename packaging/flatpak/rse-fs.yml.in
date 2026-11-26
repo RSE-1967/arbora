@@ -1,0 +1,56 @@
+# Manifeste Flatpak de RSE-FS (modèle). preparer-flathub.sh remplace @APPID@,
+# @OWNER@, @TAG@ et @COMMIT@ et écrit le résultat dans flathub/.
+# RSE-FS — créé par Roberto Segalla (RSE), licence GPL-3.0.
+id: @APPID@
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: rse-fs
+finish-args:
+  # Fenêtre (Wayland, X11 en secours) et accélération graphique
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # Un gestionnaire de fichiers doit voir tous les dossiers de l'utilisateur
+  - --filesystem=host
+  # Partages réseau montés par GNOME (gvfs), connexions SMB, SFTP, FTP, WebDAV
+  - --share=network
+  - --filesystem=xdg-run/gvfs
+  - --filesystem=xdg-run/gvfsd
+  - --talk-name=org.gtk.vfs.*
+  # Mots de passe des serveurs dans le trousseau
+  - --talk-name=org.freedesktop.secrets
+  # Lecture des réglages de GNOME (vue, tri, fichiers cachés, thème)
+  - --filesystem=xdg-run/dconf
+  - --filesystem=~/.config/dconf:ro
+  - --talk-name=ca.desrt.dconf
+  - --env=DCONF_USER_CONFIG_DIR=.config/dconf
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/rse-fs/cargo
+    CARGO_NET_OFFLINE: 'true'
+modules:
+  - name: rse-fs
+    buildsystem: simple
+    build-commands:
+      - cargo --offline fetch --manifest-path Cargo.toml --verbose
+      - cargo --offline build --release --verbose
+      - install -Dm755 target/release/rse-fs /app/bin/rse-fs
+      - install -Dm644 packaging/rse-fs.desktop /app/share/applications/${FLATPAK_ID}.desktop
+      - desktop-file-edit --set-icon=${FLATPAK_ID} --set-key=StartupWMClass --set-value=${FLATPAK_ID}
+        /app/share/applications/${FLATPAK_ID}.desktop
+      - install -Dm644 packaging/rse-fs.svg /app/share/icons/hicolor/scalable/apps/${FLATPAK_ID}.svg
+      # Fiche AppStream : identifiant du paquet à la place de « rse-fs »
+      - mkdir -p /app/share/metainfo
+      - sed -e "s|<id>rse-fs</id>|<id>${FLATPAK_ID}</id>|" -e "s|rse-fs.desktop|${FLATPAK_ID}.desktop|"
+        packaging/rse-fs.metainfo.xml > /app/share/metainfo/${FLATPAK_ID}.metainfo.xml
+    sources:
+      - type: git
+        url: https://github.com/@OWNER@/rse-fs.git
+        tag: @TAG@
+        commit: @COMMIT@
+      - cargo-sources.json

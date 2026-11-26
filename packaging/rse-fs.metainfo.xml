@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Fiche AppStream de RSE-FS : texte affiché par les logithèques (GNOME Logiciels,
+  Discover, Flathub). RSE-1967 (nom GitHub) et rse_1967 (le même en minuscules, « - » devenu « _ »)
+  sont remplacés par publier-github.sh ;
+  preparer-flathub.sh en tire la version Flathub (identifiant io.github.<nom>.RseFs).
+  RSE-FS — créé par Roberto Segalla (RSE).
+-->
+<component type="desktop-application">
+  <id>rse-fs</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <name>RSE-FS</name>
+  <summary>Fast file manager with built-in preview</summary>
+  <summary xml:lang="fr">Gestionnaire de fichiers rapide avec aperçu intégré</summary>
+  <summary xml:lang="de">Schnelle Dateiverwaltung mit integrierter Vorschau</summary>
+  <summary xml:lang="it">Gestore di file veloce con anteprima integrata</summary>
+  <developer id="io.github.rse_1967">
+    <name>Roberto Segalla (RSE)</name>
+  </developer>
+  <description>
+    <p>RSE-FS is a file manager written in Rust. It favours speed, memory safety and simple management of your folders.</p>
+    <p xml:lang="fr">RSE-FS est un gestionnaire de fichiers écrit en Rust. Il privilégie la rapidité, la sûreté mémoire et une gestion simple de vos dossiers.</p>
+    <p xml:lang="de">RSE-FS ist eine in Rust geschriebene Dateiverwaltung. Sie setzt auf Geschwindigkeit, Speichersicherheit und eine einfache Verwaltung Ihrer Ordner.</p>
+    <p xml:lang="it">RSE-FS è un gestore di file scritto in Rust. Privilegia la velocità, la sicurezza della memoria e una gestione semplice delle cartelle.</p>
+    <ul>
+      <li>List, grid and column views, with adjustable icon size</li>
+      <li>Instant preview of images, PDF, Word, Excel and LibreOffice documents, including old .doc and .xls files</li>
+      <li>Create text, Markdown, Word, Excel and LibreOffice documents directly</li>
+      <li>Tabs, multi-level sorting, archives, network shares (SMB, SFTP, FTP, WebDAV, NFS)</li>
+      <li>Follows GNOME settings and the system look; English, French, German and Italian</li>
+    </ul>
+    <ul xml:lang="fr">
+      <li>Vues en liste, en grille et en colonnes, taille des icônes réglable</li>
+      <li>Aperçu immédiat des images, PDF, documents Word, Excel et LibreOffice, anciens .doc et .xls compris</li>
+      <li>Création directe de documents texte, Markdown, Word, Excel et LibreOffice</li>
+      <li>Onglets, tri sur plusieurs critères, archives, partages réseau (SMB, SFTP, FTP, WebDAV, NFS)</li>
+      <li>Suit les réglages de GNOME et l'apparence du système ; français, anglais, allemand et italien</li>
+    </ul>
+    <ul xml:lang="de">
+      <li>Listen-, Raster- und Spaltenansicht, einstellbare Symbolgrösse</li>
+      <li>Sofortige Vorschau von Bildern, PDF, Word-, Excel- und LibreOffice-Dokumenten, auch alte .doc- und .xls-Dateien</li>
+      <li>Direktes Erstellen von Text-, Markdown-, Word-, Excel- und LibreOffice-Dokumenten</li>
+      <li>Tabs, Sortierung nach mehreren Kriterien, Archive, Netzwerkfreigaben (SMB, SFTP, FTP, WebDAV, NFS)</li>
+      <li>Folgt den GNOME-Einstellungen und dem Aussehen des Systems; Deutsch, Englisch, Französisch und Italienisch</li>
+    </ul>
+    <ul xml:lang="it">
+      <li>Viste a elenco, griglia e colonne, dimensione delle icone regolabile</li>
+      <li>Anteprima immediata di immagini, PDF, documenti Word, Excel e LibreOffice, compresi i vecchi .doc e .xls</li>
+      <li>Creazione diretta di documenti di testo, Markdown, Word, Excel e LibreOffice</li>
+      <li>Schede, ordinamento su più criteri, archivi, condivisioni di rete (SMB, SFTP, FTP, WebDAV, NFS)</li>
+      <li>Segue le impostazioni di GNOME e l'aspetto del sistema; italiano, inglese, francese e tedesco</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">rse-fs.desktop</launchable>
+  <provides>
+    <binary>rse-fs</binary>
+  </provides>
+  <url type="homepage">https://github.com/RSE-1967/rse-fs</url>
+  <url type="bugtracker">https://github.com/RSE-1967/rse-fs/issues</url>
+  <url type="vcs-browser">https://github.com/RSE-1967/rse-fs</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Grid view with preview</caption>
+      <image>https://raw.githubusercontent.com/RSE-1967/rse-fs/main/docs/captures/grille.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Column view</caption>
+      <image>https://raw.githubusercontent.com/RSE-1967/rse-fs/main/docs/captures/colonnes.png</image>
+    </screenshot>
+  </screenshots>
+  <categories>
+    <category>System</category>
+    <category>FileTools</category>
+    <category>FileManager</category>
+  </categories>
+  <keywords>
+    <keyword>files</keyword>
+    <keyword>folders</keyword>
+    <keyword>preview</keyword>
+    <keyword xml:lang="fr">fichiers</keyword>
+    <keyword xml:lang="fr">dossiers</keyword>
+    <keyword xml:lang="fr">aperçu</keyword>
+  </keywords>
+  <branding>
+    <color type="primary" scheme_preference="light">#a9d2f5</color>
+    <color type="primary" scheme_preference="dark">#1c4f7c</color>
+  </branding>
+  <content_rating type="oars-1.1"/>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">720</display_length>
+  </requires>
+  <releases>
+    <release version="1.1.0" date="2026-11-26">
+      <description>
+        <p>Column view, adjustable icon size in grid view, English, German and Italian translations, new name RSE-FS.</p>
+      </description>
+    </release>
+  </releases>
+</component>

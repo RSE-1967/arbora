@@ -1,0 +1,652 @@
+# RSE-FS 1.1
+
+Gestionnaire de fichiers écrit entièrement en Rust, sur le modèle de GNOME Fichiers
+(Nautilus). Il prend l'apparence du système où il tourne (GNOME, KDE, Windows, macOS),
+montre un aperçu des fichiers comme le Finder du Mac et crée directement des documents
+Word, Excel, LibreOffice ou texte. L'interface existe en français, en anglais, en
+allemand et en italien ; elle prend la langue du système.
+
+Créé par **Roberto Segalla (RSE)**.
+
+Ce fichier explique comment installer et utiliser l'application. Le fonctionnement du
+code est décrit dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+Sommaire : [Installer](#installer) · [Utiliser](#utiliser) · [Raccourcis](#raccourcis) ·
+[Langues](#langues) · [Intégration au système](#intégration-au-système) · [Apparence](#apparence) ·
+[Performances](#performances) · [Limites](#limites) · [Fichiers du projet](#fichiers-du-projet) ·
+[Publier](#publier) · [Auteur et licence](#auteur-et-licence)
+
+## Installer
+
+### Télécharger une version prête
+
+Dans l'onglet **Releases** du dépôt GitHub, chaque version propose :
+
+- `RSE-FS-x86_64.AppImage` pour Linux : le rendre exécutable
+  (`chmod +x RSE-FS-x86_64.AppImage`), puis le lancer. Pour l'avoir dans le menu des
+  applications, l'ouvrir avec Gear Lever (Flathub) ;
+- `RSE-FS.exe` pour Windows 10 et 11 : un seul fichier, rien à installer. Au premier
+  lancement, Windows peut afficher « Windows a protégé votre ordinateur », parce que
+  le programme n'est pas signé : cliquer sur « Informations complémentaires », puis
+  « Exécuter quand même ».
+
+**Ancien nom.** L'application s'appelait « Fichiers » jusqu'à la version 1.0. Au
+premier lancement de RSE-FS, les préférences, favoris et serveurs enregistrés sont
+repris, et si Fichiers était le gestionnaire par défaut, RSE-FS prend sa place.
+
+Ces fichiers sont compilés par GitHub (voir [Publier sur GitHub](#publier-sur-github)).
+
+### AppImage pour Bluefin (ou toute distribution Linux)
+
+Bluefin est un système immuable : on compile dans un conteneur distrobox, sans rien
+installer sur le système de base. Dans le dossier du projet :
+
+```
+./bluefin-build.sh
+```
+
+Le script crée un conteneur Fedora, y installe gcc, Rust et les polices Carlito, Caladea
+et Liberation, puis produit `RSE-FS-x86_64.AppImage`. Si vous avez déjà une distrobox
+avec Rust, entrez-y et lancez directement `./build-appimage.sh`.
+
+La compilation finale prend quelques minutes : le programme entier est optimisé d'un bloc
+(voir [Performances](#performances)). Ensuite :
+
+```
+chmod +x RSE-FS-x86_64.AppImage
+./RSE-FS-x86_64.AppImage
+```
+
+Pour l'ajouter au menu des applications, ouvrez l'AppImage avec Gear Lever (Flathub).
+L'AppImage n'a pas besoin de FUSE 2. Le conteneur se supprime avec
+`distrobox rm fichiers-build`.
+
+### Compiler soi-même
+
+Il faut Rust 1.80 ou plus récent (https://rustup.rs).
+
+```
+cargo run --release                  # compile et lance
+cargo run --release -- ~/Documents   # ouvre directement un dossier
+cargo test                           # lance les tests
+```
+
+Sous Linux, la fenêtre demande quelques bibliothèques système. Sur Ubuntu ou Debian :
+
+```
+sudo apt install build-essential libxkbcommon-dev libwayland-dev libgl1-mesa-dev
+```
+
+**Windows, depuis Linux** (distrobox Fedora) : `./build-windows.sh`. Le script
+installe au besoin le compilateur MinGW et la cible Rust pour Windows, puis produit
+`dist/RSE-FS.exe`, avec l'icône de l'application. C'est un seul fichier, sans DLL :
+copiez-le sur le PC Windows et lancez-le. Si Windows affiche un avertissement
+SmartScreen (programme non signé), choisissez « Informations complémentaires », puis
+« Exécuter quand même ».
+
+**Windows, sur le PC lui-même** : installez Rust depuis https://rustup.rs (l'installateur propose les outils
+Visual Studio nécessaires), puis `cargo build --release`. Le programme est
+`target\release\fichiers.exe`, sans installation : copiez-le où vous voulez.
+
+**macOS** : `cargo build --release`, puis `target/release/fichiers`.
+
+## Utiliser
+
+### La fenêtre
+
+La disposition est celle de GNOME Fichiers. À gauche, les emplacements : dossier
+personnel, Récents, Favoris, Documents, Téléchargements, Corbeille, signets, disques et
+réseau. En haut, le chemin cliquable (Ctrl+L pour le saisir), la recherche, le choix
+de la vue (colonnes, grille ou liste) et le tri. Au centre, les fichiers. À droite,
+l'aperçu (F9).
+
+**Taille des icônes de la grille.** Ctrl+molette (ou pincement sur le pavé tactile),
+Ctrl+plus et Ctrl+moins agrandissent ou réduisent les icônes, de 32 à 256 pixels, en dix
+crans. Le menu du tri (la flèche à côté des boutons de vue) a aussi une glissière avec
+− et +. Ctrl+0 revient à la taille de GNOME (réglage de Nautilus). La taille choisie est
+gardée d'une session à l'autre ; elle ne change pas Nautilus.
+
+**Vue en colonnes.** Comme dans le Finder du Mac, chaque dossier ouvert s'affiche dans
+une nouvelle colonne, à droite du précédent. On voit ainsi tout le chemin depuis le
+dossier personnel : le dossier ouvert reste surligné dans sa colonne. Un clic sur un
+dossier l'ouvre dans la colonne suivante. Un clic sur un fichier le sélectionne et
+l'affiche dans l'aperçu. Au clavier, ↑ et ↓ changent d'élément, → entre dans le dossier
+sélectionné, ← revient à la colonne précédente. Un clic dans le vide d'une colonne y
+revient. On peut glisser un fichier sur un dossier de n'importe quelle colonne, ou dans
+le vide d'une colonne pour le mettre dans ce dossier. Les colonnes de gauche sont lues
+en arrière-plan : la fenêtre n'attend jamais, même sur un partage réseau.
+
+**Trier sur plusieurs critères.** Les critères se cumulent : par exemple par type,
+puis par date, puis par nom. Les éléments de même type sont alors rangés par date, et
+ceux de même date par nom.
+
+- En liste, un clic sur un en-tête de colonne trie selon ce seul critère (un second
+  clic inverse l'ordre). Maj+clic ajoute la colonne comme critère suivant ; son rang
+  s'affiche à côté de la flèche (« Date ▼2 »).
+- En grille et en colonnes, la barre « Trier par » montre la chaîne : « Trier par [Type] ↑ puis
+  [Date] ↓ ». Chaque critère se change dans sa liste, la flèche inverse le sens, ✕ le
+  retire, + en ajoute un (jusqu'à quatre).
+- Le menu du tri (flèche de la barre d'outils) fonctionne de la même façon, avec
+  Maj+clic pour ajouter.
+
+Date et Taille commencent par les plus récents et les plus gros. Le tri choisi est
+gardé d'une séance à l'autre ; tant qu'aucun tri n'a été choisi, c'est celui de
+Nautilus qui s'applique. Le tri est « naturel »,
+comme dans Nautilus : « photo2 » vient avant « photo10 », et les accents et majuscules
+sont ignorés. La recherche les ignore aussi : « ecole » trouve « École ».
+
+### Aperçu
+
+Le panneau de droite montre le fichier sélectionné. La touche Espace ouvre l'aperçu
+rapide en grand, et les flèches passent d'un fichier à l'autre sans le fermer.
+
+- Images (PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, SVG), avec miniatures en vue grille.
+- Texte et code source.
+- Word (.docx) : page blanche avec la mise en forme d'origine (titres, gras, couleurs,
+  alignement, listes, tableaux, images, sauts de page).
+- Excel (.xlsx) : grille avec en-têtes de lignes et de colonnes, cellules fusionnées,
+  couleurs, bordures, formats de nombres suisses (1'234.50, dates jj.mm.aaaa), onglets
+  des feuilles (Page ↑ / Page ↓).
+- PDF : rendu des pages en pur Rust, boutons ◀ ▶ ou Page ↑ / Page ↓. Chaque page est
+  dessinée à la taille exacte de l'écran : le texte reste net à 100 %, 125 % ou 200 %,
+  dans le panneau comme dans l'aperçu rapide.
+- LibreOffice :
+  - Writer (.odt) : page blanche avec titres, gras, couleurs, alignement, listes
+    numérotées ou à puces, tableaux, images et sauts de page ;
+  - Calc (.ods) : grille comme pour Excel, avec les valeurs telles que LibreOffice les
+    affiche, couleurs, bordures, cellules fusionnées et onglets des feuilles ;
+  - Impress (.odp) : une page par diapositive, avec titres, listes et images.
+- Anciens formats Office 97-2003 :
+  - Word (.doc) : page avec le texte, les titres, l'alignement, les tableaux et les
+    sauts de page (sans le gras, les couleurs ni les images) ;
+  - Excel (.xls) : grille complète comme pour .xlsx (valeurs affichées à la suisse,
+    dates, pourcentages, formules, couleurs, bordures, fusions, onglets).
+- PowerPoint (.pptx) : texte extrait. CSV : en tableau.
+- Archives ZIP : liste du contenu. Dossiers : nombre d'éléments et premiers noms.
+
+### Créer des fichiers
+
+Clic droit dans le vide, puis Nouveau dossier ou Nouveau document. Un clic sur Nouveau
+document déplie la liste des types dans le menu même, sans cacher les autres commandes :
+.txt, .md, .html, .csv, .json, .docx, .odt, .xlsx, .ods, .odp. On peut saisir un contenu de départ. Pour
+les tableurs, chaque ligne devient une rangée et le point-virgule sépare les colonnes ;
+les nombres comme 5,5 sont enregistrés comme de vrais nombres.
+
+Les documents sont produits directement en Rust, sans LibreOffice. Ils s'ouvrent dans
+Word, Excel, LibreOffice et OnlyOffice.
+
+### Sélectionner et cliquer
+
+- Clic : sélectionner. Ctrl+clic : ajouter ou retirer. Maj+clic : sélectionner une plage.
+- Glisser dans le vide : tracer un rectangle de sélection. Avec Ctrl, il s'ajoute à la
+  sélection. La vue défile seule quand on approche du bord.
+- Tout l'espace vide répond, y compris entre les icônes : un clic gauche désélectionne,
+  un clic droit ouvre le menu du dossier.
+- Clic du milieu sur un dossier : l'ouvrir dans un nouvel onglet.
+
+### Menus du clic droit
+
+Ils reprennent ceux de GNOME Fichiers.
+
+Dans le vide : Nouveau dossier, Nouveau document, Ouvrir avec…, Coller, Tout
+sélectionner, Ouvrir dans le terminal, Propriétés. Le menu ⋮ de la barre du haut ajoute
+Nouvel onglet et Annuler.
+
+Sur un élément : Ouvrir avec (l'application par défaut est nommée), Ouvrir avec une
+autre application, Ouvrir dans un nouvel onglet ou une nouvelle fenêtre, Couper, Copier,
+Déplacer vers…,
+Copier vers…, Dupliquer, Renommer, Compresser, Ajouter aux favoris, Ajouter aux signets,
+Mettre à la corbeille, Propriétés. Dans la corbeille : Restaurer, Supprimer définitivement.
+
+Dans la barre latérale, chaque emplacement propose Ouvrir, Ouvrir dans un nouvel onglet
+et Ouvrir dans une nouvelle fenêtre, puis selon le cas :
+
+- Corbeille : Paramètres de la corbeille (Paramètres de GNOME), Vider la corbeille…,
+  Propriétés ;
+- signets : Retirer des signets, Renommer, Propriétés. Les changements s'appliquent
+  aussi aux signets de Nautilus ;
+- partages réseau : Déconnecter, Propriétés ;
+- dossier personnel et disques : Propriétés.
+
+Les applications proposées sont lues dans les mêmes fichiers que GNOME (raccourcis
+.desktop, mimeapps.list), Flatpak compris. « Toujours utiliser pour ce type de fichier »
+modifie le même réglage que GNOME. Le terminal est celui de
+`~/.config/xdg-terminals.list`, sinon le premier trouvé (Ghostty, Ptyxis, Console…).
+
+### Copier, couper, confirmer
+
+Un élément copié (Ctrl+C) reçoit une pastille de copie sur son icône. Un élément coupé
+(Ctrl+X) apparaît pâli, avec une pastille à ciseaux. La pastille reste jusqu'au collage
+ou jusqu'à une nouvelle copie.
+
+Les questions (supprimer définitivement, vider la corbeille, renommer, compresser)
+s'affichent comme dans GNOME : la fenêtre s'assombrit et une carte apparaît au centre,
+avec des boutons sur toute la largeur. Le bouton d'une action irréversible est rouge.
+Échap annule, Entrée valide quand l'action n'est pas irréversible.
+
+### Archives
+
+**Extraire.** Un double clic sur une archive (.zip, .tar, .tar.gz, .tar.xz, .tar.bz2,
+.tar.zst, .7z, .rar, ou un fichier .gz seul) demande s'il faut l'extraire ou l'ouvrir.
+Ce choix peut devenir automatique dans les Préférences. Le clic droit propose :
+
+- Extraire ici : comme Nautilus, un seul élément est placé à côté de l'archive ; s'il
+  y en a plusieurs, ils sont regroupés dans un dossier au nom de l'archive ;
+- Extraire dans « nom » : toujours dans un dossier au nom de l'archive ;
+- Extraire vers… : dans un dossier à choisir.
+
+Rien n'est jamais écrasé : si le nom existe déjà, l'extraction devient « nom (2) ».
+
+**Compresser.** Le clic droit, puis Compresser, propose directement les formats avec
+le nom déjà choisi (« rapport.zip », « rapport.tar.gz »…). « Autre nom ou format… »
+ouvre une fenêtre où l'on choisit les deux.
+
+| Format | Particularité | Demande |
+|---|---|---|
+| .zip | s'ouvre partout, Windows et Mac compris | rien (pur Rust) |
+| .tar.gz | courant sous Linux, rapide | tar |
+| .tar.xz | plus petit, plus lent | tar et xz |
+| .tar.zst | petit et très rapide | tar et zstd |
+| .7z | très petit | 7-Zip |
+
+Seuls les formats utilisables sur la machine sont proposés. Pour extraire un .7z ou un
+.rar sous Linux, il faut 7-Zip (`brew install sevenzip`). Compressions et extractions
+se font en arrière-plan, avec leur avancement dans la bulle en bas à gauche, et
+s'annulent avec Ctrl+Z (l'élément créé va à la corbeille).
+
+### Glisser-déposer
+
+On glisse des éléments sur un dossier de la vue, sur un emplacement de la barre latérale
+ou sur un onglet. Sur le même disque, ils sont déplacés ; vers un autre disque, copiés.
+Ctrl force la copie. Déposer sur la Corbeille met à la corbeille. Échap annule le geste.
+Les fichiers glissés depuis une autre application sont copiés dans le dossier affiché.
+
+### Mise à jour automatique
+
+Quand un fichier est créé, supprimé ou renommé dans le dossier affiché par une autre
+application (un téléchargement qui se termine, par exemple), la vue se met à jour
+seule en moins d'une seconde, sans perdre la sélection ni la position de défilement.
+
+### Copies, onglets, annulation
+
+Les copies et les déplacements se font en arrière-plan : la fenêtre reste utilisable.
+Une bulle en bas à gauche montre la progression, avec un bouton Annuler. Les fichiers
+déjà copiés sont gardés, celui qui était en cours est retiré.
+
+Chaque onglet garde son dossier, son historique et sa sélection. Pour en ouvrir un :
+bouton « Nouvel onglet » de la barre d'outils, Ctrl+T, + au bout de la barre
+d'onglets, clic du milieu sur un dossier, ou « Ouvrir dans un nouvel onglet » au clic
+droit. La barre d'onglets apparaît dès le deuxième onglet :
+
+- clic : changer d'onglet ; Alt+1 à Alt+9 : aller directement à l'onglet n ;
+- glisser un onglet : changer sa place ;
+- clic du milieu ou ✕ : fermer ; Ctrl+Maj+T rouvre le dernier onglet fermé ;
+- clic droit : Nouvel onglet, Dupliquer l'onglet, Fermer les autres onglets, Fermer ;
+- déposer des fichiers sur un onglet : les déplacer dans son dossier.
+
+Avec la préférence « Au démarrage, ouvrir le dernier dossier », les onglets de la
+séance précédente sont rouverts dans le même ordre.
+
+Ctrl+Z annule la dernière opération : renommage, déplacement, copie (les copies vont à
+la corbeille, rien n'est effacé), mise à la corbeille, création. Les 30 dernières
+opérations sont gardées.
+
+### Préférences
+
+Menu ☰ de la barre latérale, puis Préférences (ou Ctrl+,). Les changements
+s'appliquent tout de suite.
+
+- **Général** : langue de l'interface (celle du système par défaut), terminal utilisé par « Ouvrir dans le terminal », dossier ouvert au
+  démarrage (dossier personnel ou dernier dossier), action du double clic sur une
+  archive (demander, extraire, ouvrir), panneau d'aperçu à l'ouverture,
+  largeur de l'aperçu en % de la fenêtre (de 15 à 70 %), confirmation avant la mise
+  à la corbeille. La largeur se règle aussi en tirant sur le bord gauche du panneau :
+  le nouveau pourcentage est gardé.
+- **Affichage** : vue par défaut (grille, liste ou colonnes), clic simple ou double, dates simples ou détaillées,
+  dossiers avant les fichiers, fichiers cachés, entrée « Supprimer définitivement ».
+  Sous GNOME, ces réglages sont ceux de Nautilus : les changer ici les change aussi
+  dans Nautilus.
+- **Performances** : miniatures (toujours, fichiers locaux, jamais), nombre
+  d'éléments des dossiers, mise à jour automatique, vitesse de la molette.
+
+Pour le terminal, la liste montre ceux qui sont installés, y compris par Homebrew,
+Flatpak ou dans `~/.local/bin`. Sous Windows : Terminal Windows, PowerShell, invite de
+commandes. « Commande personnalisée » accepte n'importe quelle commande ; `%d` y est
+remplacé par le dossier, par exemple :
+
+```
+flatpak run com.mitchellh.ghostty --working-directory=%d
+```
+
+Le bouton Essayer ouvre le terminal choisi dans le dossier personnel.
+
+Les préférences sont enregistrées dans `~/.config/fichiers/preferences` (Windows :
+`%APPDATA%\fichiers\preferences`), un fichier texte qu'on peut aussi modifier à la main.
+
+### Favoris et réseau
+
+**Favoris** : clic droit puis « Ajouter aux favoris ». La liste est propre à RSE-FS
+(`~/.local/share/fichiers/favoris`), car Nautilus garde les siens dans une base privée.
+Les favoris suivent les renommages et déplacements faits dans RSE-FS.
+
+**Réseau** : la vue Réseau montre les partages connectés, les serveurs enregistrés et
+les ordinateurs du réseau local. « Nouvelle connexion… » ouvre une fenêtre où l'on
+choisit :
+
+- le protocole : partage Windows (SMB), SSH (SFTP), FTP, FTP sécurisé, WebDAV, WebDAV
+  sécurisé (HTTPS), NFS, Apple (AFP) ;
+- le serveur (nom ou adresse IP), le port s'il n'est pas l'habituel, le partage ou le
+  dossier, un nom affiché ;
+- l'utilisateur, le domaine (SMB) et le mot de passe, ou une connexion anonyme.
+
+L'adresse construite s'affiche en bas de la fenêtre. Le serveur peut être enregistré
+dans la vue Réseau (sans le mot de passe, dans `~/.config/fichiers/serveurs`), et le
+mot de passe gardé dans le trousseau du système (GNOME Keyring, KWallet) s'il est
+disponible. Il est alors utilisé directement à la connexion suivante. Le clic droit sur
+un serveur enregistré propose Se connecter, Modifier la connexion et Retirer de la
+liste ; sur un ordinateur découvert, Se connecter avec des identifiants.
+
+Sous Linux, les connexions passent par l'outil `gio` de GNOME : ce sont les mêmes que
+dans Nautilus. Sous Windows, seuls les partages SMB sont pris en charge (`net use`) ;
+ils s'ouvrent par leur chemin `\\serveur\partage`.
+
+## Raccourcis
+
+| Touche | Action |
+|---|---|
+| Espace | Aperçu rapide |
+| Entrée / double-clic | Ouvrir |
+| F2 | Renommer |
+| Suppr | Mettre à la corbeille |
+| Maj+Suppr | Supprimer définitivement |
+| Ctrl+C, Ctrl+X, Ctrl+V | Copier, couper, coller |
+| Ctrl+Z | Annuler la dernière opération |
+| Ctrl+A | Tout sélectionner |
+| Ctrl+N / Ctrl+Maj+N | Nouveau fichier / nouveau dossier |
+| Ctrl+T / Ctrl+W | Nouvel onglet / fermer l'onglet |
+| Ctrl+Maj+T | Rouvrir le dernier onglet fermé |
+| Alt+1 … Alt+9 | Aller à l'onglet 1 à 9 |
+| Ctrl+Tab, Ctrl+Page ↑/↓ | Onglet suivant / précédent |
+| Ctrl+H | Fichiers cachés |
+| Ctrl+L | Saisir un chemin |
+| Ctrl+F | Rechercher dans le dossier |
+| Ctrl+D | Ajouter le dossier aux signets |
+| Ctrl+1, Ctrl+2, Ctrl+3 | Vue en liste, en grille, en colonnes |
+| Ctrl+plus, Ctrl+moins, Ctrl+molette | Icônes de la grille plus grandes, plus petites |
+| Ctrl+0 | Icônes de la grille à la taille de GNOME |
+| ← → (vue en colonnes) | Colonne précédente, entrer dans le dossier |
+| Alt+Entrée | Propriétés |
+| F9 | Afficher ou masquer l'aperçu |
+| F5 | Actualiser |
+| Ctrl+, | Préférences |
+| Page ↑ / Page ↓ | Page précédente / suivante (PDF, feuilles Excel) |
+| Alt+← / Alt+→ / Alt+↑ | Précédent, suivant, dossier parent |
+| Retour arrière | Précédent |
+| Échap | Désélectionner, fermer l'aperçu, annuler un glisser-déposer |
+
+## Langues
+
+RSE-FS parle français, anglais, allemand et italien. Au démarrage, il prend la langue
+du système :
+
+- sous Linux, la variable `LANGUAGE` de GNOME (« fr_CH:fr:en »), puis `LC_ALL`,
+  `LC_MESSAGES` et `LANG` ;
+- sous Windows et macOS, la langue choisie dans les réglages régionaux de la session.
+
+Une autre langue que ces quatre donne l'anglais. Le suisse allemand prend l'allemand,
+écrit à la suisse (« ss » à la place de « ß »).
+
+Dans Préférences → Général → Langue, on peut imposer une langue. Le changement
+s'applique tout de suite, sans redémarrer. Les dates suivent aussi la langue (« 3 nov. »,
+« Nov 3 », « 3. Nov. », « 3 nov ») ; le format détaillé reste 03.11.2026, sauf en
+anglais (2026-11-03).
+
+Pour tester une langue sans changer de réglage : `LANGUAGE=de ./RSE-FS-x86_64.AppImage`.
+
+## Intégration au système
+
+### Remplacer Nautilus (Linux)
+
+Menu ⋮ puis « Définir comme gestionnaire de fichiers par défaut ». RSE-FS ouvre alors
+les dossiers demandés par les autres applications et répond à « Afficher dans le
+dossier » des navigateurs (service D-Bus org.freedesktop.FileManager1). Le réglage ne
+concerne que votre compte et ne touche pas au système, ce qui convient à Bluefin.
+
+Pour revenir en arrière : menu ⋮ puis « Rendre la main à Nautilus » (ou Dolphin sous KDE).
+Si Nautilus tourne déjà en arrière-plan, il garde « Afficher dans le dossier » jusqu'à
+la prochaine ouverture de session.
+
+### Réglages de GNOME suivis
+
+Sous GNOME, RSE-FS lit les réglages de Nautilus avec `gsettings` et les suit en direct.
+Un changement (mode sombre, couleur d'accent, police…) s'applique immédiatement : GNOME
+prévient RSE-FS par `dconf watch`, sans interrogation répétée. Réglages suivis :
+
+- apparence : mode sombre, couleur d'accent, thème d'icônes, police, mise à l'échelle
+  du texte, format 12 h ou 24 h ;
+- fenêtre : position et ordre des boutons réduire, agrandir, fermer ;
+- fichiers cachés et dossiers avant les fichiers, communs avec Nautilus : les changer
+  dans RSE-FS les change aussi dans Nautilus ;
+- préférences de Nautilus : vue par défaut, tri par défaut, clic simple ou double,
+  format de date, taille des icônes, miniatures, nombre d'éléments des dossiers,
+  « Supprimer définitivement » ;
+- confidentialité : « Récents » disparaît si l'historique des fichiers est désactivé.
+
+La barre latérale montre les signets GTK (`~/.config/gtk-3.0/bookmarks`), les mêmes que
+dans Nautilus. Les miniatures vont dans le cache commun `~/.cache/thumbnails` : celles de
+Nautilus sont réutilisées et celles de RSE-FS servent aussi à Nautilus. La corbeille
+suit la norme freedesktop, elle est donc partagée avec GNOME Fichiers.
+
+### Windows et macOS
+
+Sous Windows, la suppression utilise la Corbeille de Windows et les disques C:, D:…
+apparaissent dans la barre latérale. Sous macOS, la corbeille du Finder est utilisée.
+
+## Apparence
+
+Le style s'adapte au système détecté au démarrage.
+
+| Système | Style | Mode sombre et accent lus dans | Icônes | Police |
+|---|---|---|---|---|
+| GNOME (Bluefin, Fedora, Ubuntu) | Adwaita | portail freedesktop (D-Bus) | thème choisi dans GNOME | Adwaita Sans, Cantarell |
+| KDE Plasma | Breeze | `~/.config/kdeglobals` | thème de Plasma | police de Plasma |
+| Windows 10 et 11 | Windows 11 | registre | Segoe Fluent Icons, icônes de fichiers intégrées | Segoe UI Variable |
+| macOS | Finder | `defaults` | icônes de fichiers intégrées | San Francisco |
+
+Sous GNOME, la fenêtre a des coins arrondis et un fin contour, comme les fenêtres GTK.
+Les icônes sont redessinées à la taille exacte de l'écran, donc nettes sur un écran 2×.
+
+Sous Windows 11, RSE-FS reprend les codes de l'Explorateur :
+- dossiers jaunes ;
+- fichiers représentés par une page avec une pastille de couleur et l'extension (bleu
+  pour les textes, vert pour les tableurs, rouge pour les PDF…) ;
+- sélection teintée de la couleur d'accent, coins arrondis de 4 pixels ;
+- barre latérale avec des icônes colorées et un trait d'accent à gauche de
+  l'emplacement choisi.
+
+Ces icônes intégrées servent aussi sous macOS et sur un Linux sans thème d'icônes.
+
+Les fichiers cachés (Ctrl+H) apparaissent atténués, avec une teinte gris bleu, comme
+dans Nautilus. Sous Windows, cela concerne aussi les fichiers qui ont l'attribut
+« caché ».
+
+En vue grille, seuls l'icône et le nom d'un élément réagissent à la souris. L'espace
+autour, même entre deux éléments proches, reste du vide : un clic droit y ouvre le menu
+du dossier, et un glisser y trace un rectangle de sélection.
+
+## Performances
+
+L'application est construite pour rester fluide avec de très gros dossiers.
+
+- **Vues virtualisées** : seuls les éléments visibles sont créés et dessinés. Un dossier
+  de 50 000 fichiers coûte autant à afficher qu'un dossier de 50.
+- **Rien de lent dans la fenêtre** : lecture des dossiers lents, aperçus, miniatures,
+  comptage des sous-dossiers, copies, calcul des tailles, recherche des applications et
+  connexions réseau se font dans des fils séparés.
+- **Démarrage en parallèle** : polices, thème d'icônes et réglages du système se
+  préparent pendant que la fenêtre se crée. La première image a déjà les bonnes icônes
+  et les bonnes couleurs.
+- **Demandes regroupées** : quand on parcourt les fichiers avec les flèches, seuls le
+  dernier aperçu et la dernière recherche d'applications sont calculés.
+- **Réglages et dossiers suivis sans effort** : les réglages de GNOME arrivent par
+  notification ; le dossier affiché est surveillé par un seul appel système toutes les
+  700 ms.
+- **Tri sans allocation** : la clé de tri de chaque nom est calculée une fois, à la
+  lecture du dossier.
+- **Défilement** : un cran de molette avance de 80 points (40 par défaut dans egui), à
+  peu près comme GTK. Les miniatures se préparent en commençant par les vignettes
+  visibles, et au plus 12 nouvelles images sont envoyées à la carte graphique par image
+  affichée : pas d'à-coup en faisant défiler un dossier de photos.
+- **Caches** : icônes rendues une fois par taille, textes raccourcis des vignettes,
+  miniatures partagées avec Nautilus.
+- **Compilation** : optimisation du programme entier (`lto`) et une seule unité de
+  compilation en version finale.
+
+Pour voir les temps de lecture et les images lentes dans le terminal :
+
+```
+FICHIERS_DEBUG=1 ./RSE-FS-x86_64.AppImage
+```
+
+## Limites
+
+- Pas d'aperçu audio ou vidéo : ces fichiers s'ouvrent dans l'application par défaut.
+- Aperçus LibreOffice Impress : les diapositives montrent le texte et les images
+  dans l'ordre, sans la mise en page exacte (positions, fonds, formes).
+- Aperçus Word et LibreOffice Writer : les zones de texte flottantes, les en-têtes et pieds de page et les
+  images EMF/WMF ne sont pas affichés. Excel : les graphiques ne sont pas dessinés et les
+  formules montrent la dernière valeur enregistrée dans le fichier.
+- On ne peut pas glisser des fichiers depuis RSE-FS vers une autre application (egui ne
+  sait que recevoir). Sous Wayland, un fichier déposé depuis l'extérieur va dans le
+  dossier affiché, pas dans le sous-dossier survolé.
+- Pas de « Rétablir » (Ctrl+Maj+Z) après une annulation.
+- « Ouvrir dans une nouvelle fenêtre » lance une deuxième instance de RSE-FS : les
+  deux fenêtres ne partagent ni le presse-papiers interne ni l'historique d'annulation.
+- La mise à jour automatique voit les fichiers ajoutés, retirés ou renommés, mais pas
+  un fichier dont seul le contenu change (taille et date sont mises à jour à la
+  prochaine ouverture du dossier ou avec F5).
+
+## Fichiers du projet
+
+| Chemin | Rôle |
+|---|---|
+| `src/` | code source (voir [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)) |
+| `docs/ARCHITECTURE.md` | fonctionnement du code, fils de travail, ajout de fonctions |
+| `build-appimage.sh` | compile et assemble l'AppImage |
+| `bluefin-build.sh` | lance la construction dans un conteneur distrobox |
+| `build-windows.sh` | compile `dist/RSE-FS.exe` pour Windows depuis Linux |
+| `build.rs` | intègre l'icône dans le .exe Windows |
+| `packaging/` | raccourci .desktop, icônes (SVG et PNG de 16 à 512 px), lanceur AppRun |
+| `Cargo.toml` | dépendances et réglages de compilation |
+| `LICENSE` | texte de la licence GPL-3.0 |
+| `publier-github.sh` | première mise en ligne sur GitHub |
+| `preparer-flathub.sh` | prépare la soumission à Flathub, ou un Flatpak de test |
+| `.github/workflows/` | compilation automatique : vérification et versions |
+| `packaging/rse-fs.metainfo.xml` | fiche des logithèques (description, captures, versions) |
+| `packaging/flatpak/` | modèle du manifeste Flatpak |
+| `docs/captures/` | captures d'écran (README, Flathub) |
+| `src/i18n/table.rs` | traductions (anglais, allemand, italien) |
+
+## Publier
+
+### 1. Mettre le projet sur GitHub
+
+Il faut un compte GitHub (gratuit) et GitHub CLI : `brew install gh` sur Bluefin, hors
+conteneur. Ensuite, une seule fois, dans le dossier du projet :
+
+```
+./publier-github.sh
+```
+
+Le script ouvre la connexion à GitHub dans le navigateur, crée le dépôt public
+`rse-fs` sur votre compte, met votre nom GitHub dans la fiche des logithèques, envoie
+le code et l'étiquette de la version de `Cargo.toml`. GitHub compile alors l'AppImage
+et le .exe et les place dans **Releases** (onglet **Actions** pour suivre, une dizaine
+de minutes). L'adresse à donner aux gens : `https://github.com/<votre-nom>/rse-fs/releases`.
+
+Si git ne connaît pas encore votre nom, le script l'indique. Une fois suffit :
+
+```
+git config --global user.name "Roberto Segalla"
+git config --global user.email "votre@adresse.ch"
+```
+
+L'adresse e-mail sera visible dans l'historique public. GitHub propose une adresse
+masquée (Paramètres → Emails).
+
+### 2. Ajouter des captures d'écran
+
+Deux images dans `docs/captures/` : `grille.png` (vue grille avec l'aperçu) et
+`colonnes.png` (vue en colonnes), en 16:9 si possible, sans données personnelles.
+Elles servent au README et à la fiche Flathub. Ensuite :
+
+```
+git add docs/captures
+git commit -m "Captures d'écran"
+git push
+```
+
+### 3. Modifications et nouvelles versions
+
+À chaque modification :
+
+```
+git add -A
+git commit -m "Ce qui a changé"
+git push
+```
+
+Chaque envoi est vérifié par GitHub (compilation Linux et Windows, tests).
+
+Nouvelle version : augmenter `version` dans `Cargo.toml`, ajouter une ligne
+`<release>` dans `packaging/rse-fs.metainfo.xml`, enregistrer, puis :
+
+```
+git tag v1.2.0
+git push origin v1.2.0
+```
+
+### 4. Flathub (facultatif)
+
+Flathub est la logithèque de Bluefin, Fedora, Ubuntu et des autres distributions :
+RSE-FS apparaîtrait dans « Logiciels », avec les mises à jour automatiques. Après les
+étapes 1 et 2 :
+
+```
+./preparer-flathub.sh test
+```
+
+Le script écrit dans `flathub/` le manifeste `io.github.<votre-nom>.RseFs.yml` (nom en minuscules, `-` devenu `_` :
+`io.github.rse_1967.RseFs` pour le compte RSE-1967) et
+`cargo-sources.json` (la liste des bibliothèques Rust, car Flathub compile sans
+Internet), puis construit et installe le Flatpak sur votre machine pour l'essayer :
+`flatpak run io.github.<votre-nom>.RseFs`. Il lance aussi le contrôle de Flathub.
+
+Pour soumettre : sur https://github.com/flathub/flathub, faire un « fork », créer une
+branche à partir de `new-pr`, y mettre les deux fichiers de `flathub/`, puis ouvrir une
+« Pull Request » vers `new-pr`. Des bénévoles relisent ; comptez quelques jours à
+quelques semaines, et des questions de leur part. Ils demandent en général :
+
+- pourquoi l'accès à tous les dossiers (`--filesystem=host`) : c'est un gestionnaire de
+  fichiers, la raison est admise ;
+- des captures d'écran et une fiche complète (déjà prêtes) ;
+- que l'auteur soit bien celui qui soumet.
+
+Dans le Flatpak, le choix du terminal et « Définir comme gestionnaire par défaut »
+fonctionnent moins bien : l'application est isolée du système. L'AppImage reste la
+version la plus complète.
+
+## Auteur et licence
+
+`./RSE-FS-x86_64.AppImage --version` affiche la version
+compilée : pratique pour vérifier qu'on lance bien la dernière.
+
+RSE-FS a été créé par **Roberto Segalla (RSE)**. Son nom figure dans la
+fenêtre « À propos » (menu principal ☰), dans `Cargo.toml` et dans les propriétés du
+programme sous Windows.
+
+Le logiciel est distribué sous licence **GNU General Public License v3.0 (GPL-3.0)**,
+texte complet dans le fichier [LICENSE](LICENSE). On peut l'utiliser, étudier son code,
+le modifier et le redistribuer, à condition que toute version modifiée ou dérivée soit
+aussi distribuée sous GPL-3.0, avec son code source. Il est fourni « en l'état », sans
+garantie. Les bibliothèques tierces gardent leurs propres licences open source.

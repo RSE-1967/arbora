@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Application
+Name=RSE-FS
+GenericName=Gestionnaire de fichiers
+GenericName[en]=File Manager
+GenericName[de]=Dateiverwaltung
+GenericName[it]=Gestore di file
+Comment=Parcourir, prévisualiser et créer des fichiers
+Comment[en]=Browse, preview and create files
+Comment[de]=Dateien durchsuchen, ansehen und erstellen
+Comment[it]=Sfoglia, visualizza in anteprima e crea file
+Exec=rse-fs %U
+Icon=rse-fs
+Terminal=false
+Categories=System;FileTools;FileManager;
+Keywords=fichiers;dossiers;aperçu;documents;
+Keywords[en]=files;folders;preview;documents;
+Keywords[de]=Dateien;Ordner;Vorschau;Dokumente;
+Keywords[it]=file;cartelle;anteprima;documenti;
+MimeType=inode/directory;
+StartupWMClass=rse-fs

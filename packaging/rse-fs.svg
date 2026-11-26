@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="dos" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a86e2"/>
+      <stop offset="1" stop-color="#1f6fd1"/>
+    </linearGradient>
+    <linearGradient id="face" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#78aeed"/>
+      <stop offset="1" stop-color="#4a90e6"/>
+    </linearGradient>
+    <linearGradient id="verre" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#c6dcf7" stop-opacity="0.9"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Ombre portée douce -->
+  <ellipse cx="64" cy="109" rx="50" ry="4.5" fill="#000" opacity="0.2"/>
+
+  <!-- Arrière du dossier avec son onglet -->
+  <path d="M14 30c0-4.4 3.6-8 8-8h24c2.2 0 4.2.9 5.7 2.4l5.6 5.6H106c4.4 0 8 3.6 8 8v62H14z" fill="url(#dos)"/>
+
+  <!-- Feuilles qui dépassent -->
+  <rect x="26" y="34" width="70" height="56" rx="4" fill="#deddda" transform="rotate(-4 61 62)"/>
+  <rect x="31" y="31" width="70" height="56" rx="4" fill="#ffffff"/>
+  <rect x="39" y="40" width="34" height="4" rx="2" fill="#99c1f1"/>
+  <rect x="39" y="49" width="50" height="3" rx="1.5" fill="#c0bfbc"/>
+  <rect x="39" y="56" width="44" height="3" rx="1.5" fill="#c0bfbc"/>
+
+  <!-- Face avant du dossier, avec son épaisseur en bas -->
+  <path d="M14 60c0-3.3 2.7-6 6-6h88c3.3 0 6 2.7 6 6v40c0 4.4-3.6 8-8 8H22c-4.4 0-8-3.6-8-8z" fill="#1a5fb4"/>
+  <path d="M14 58c0-3.3 2.7-6 6-6h88c3.3 0 6 2.7 6 6v38c0 4.4-3.6 8-8 8H22c-4.4 0-8-3.6-8-8z" fill="url(#face)"/>
+  <path d="M20 53h88c3.3 0 6 2.7 6 6v1c0-3.3-2.7-6-6-6H20c-3.3 0-6 2.7-6 6v-1c0-3.3 2.7-6 6-6z" fill="#fff" opacity="0.35"/>
+
+  <!-- Loupe : l'aperçu des fichiers -->
+  <path d="M93 93l13 13" stroke="#3d3846" stroke-width="9" stroke-linecap="round"/>
+  <path d="M93 93l13 13" stroke="#5e5c64" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="80" cy="80" r="19" fill="url(#verre)" stroke="#f6f5f4" stroke-width="6"/>
+  <circle cx="80" cy="80" r="19" fill="none" stroke="#9a9996" stroke-width="1.5" opacity="0.6"/>
+  <path d="M70 74a12 12 0 0 1 9-7" stroke="#fff" stroke-width="3" stroke-linecap="round" fill="none"/>
+</svg>

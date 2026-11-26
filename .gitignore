@@ -1,0 +1,13 @@
+# Compilation
+/target/
+/build/
+/dist/
+/flathub/
+*.AppImage
+
+# Éditeurs et systèmes
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
