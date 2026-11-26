@@ -1,7 +1,7 @@
 # Architecture de RSE-FS
 
 Ce document s'adresse à qui veut lire, corriger ou compléter le code. L'utilisation de
-l'application est décrite dans le [README](../README.md).
+l'application est décrite dans le [guide complet](GUIDE.md).
 
 RSE-FS a été créé par Roberto Segalla (RSE), sous licence GPL-3.0
 (`LICENSE`). Les constantes `app::AUTHOR` et `app::APP_NAME`, et les champs `authors` et

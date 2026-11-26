@@ -6,7 +6,7 @@
 #
 # Résultat dans flathub/ : le manifeste io.github.<nom>.RseFs.yml et cargo-sources.json
 # (liste des bibliothèques Rust, car Flathub compile sans accès à Internet). Ce sont les
-# deux fichiers à proposer à Flathub (voir README, section « Publier »).
+# deux fichiers à proposer à Flathub (voir docs/GUIDE.md, section « Publier »).
 set -euo pipefail
 cd "$(dirname "$0")"
 
