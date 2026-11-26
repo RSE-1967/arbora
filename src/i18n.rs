@@ -274,13 +274,21 @@ mod tests {
     /// Tous les textes passés à t! et tf! dans le code sont dans la table
     #[test]
     fn table_complete() {
-        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
-        let mut missing = Vec::new();
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().map_or(true, |e| e != "rs") || path.ends_with("i18n.rs") {
-                continue;
+        // Tous les .rs de src/, sous-dossiers compris (src/app/…)
+        let mut files = Vec::new();
+        let mut dirs = vec![std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/src"))];
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else if path.extension().is_some_and(|e| e == "rs") && !path.ends_with("i18n.rs") && !path.ends_with("table.rs") {
+                    files.push(path);
+                }
             }
+        }
+        let mut missing = Vec::new();
+        for path in files {
             let src = std::fs::read_to_string(&path).unwrap();
             for start in ["t!(\"", "tf!(\""] {
                 let mut rest = src.as_str();

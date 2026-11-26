@@ -53,6 +53,7 @@ Windows, il suit les codes de Windows 11.
 | **Créer** | Documents texte, Markdown, Word, Excel et LibreOffice depuis le clic droit. |
 | **Archives** | Extraire et compresser en ZIP, tar.gz, tar.xz, tar.zst et 7z. |
 | **Réseau** | Serveurs SMB, SFTP, FTP, WebDAV et NFS, mots de passe dans le trousseau du système. |
+| **SharePoint** | Un site SharePoint de Microsoft 365 s'ouvre comme un dossier ordinaire, en lecture et écriture (Linux, avec rclone). |
 | **Bien intégré** | Suit les réglages de GNOME en direct (thème, fichiers cachés, tri, clic), partage la corbeille et les signets avec Nautilus, peut le remplacer comme gestionnaire par défaut. |
 | **Langues** | Français, anglais, allemand et italien, selon la langue du système. |
 

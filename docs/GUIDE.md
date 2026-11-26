@@ -327,7 +327,7 @@ Les préférences sont enregistrées dans `~/.config/fichiers/preferences` (Wind
 ### Favoris et réseau
 
 **Favoris** : clic droit puis « Ajouter aux favoris ». La liste est propre à RSE-FS
-(`~/.local/share/fichiers/favoris`), car Nautilus garde les siens dans une base privée.
+(`~/.local/share/rse-fs/favoris`), car Nautilus garde les siens dans une base privée.
 Les favoris suivent les renommages et déplacements faits dans RSE-FS.
 
 **Réseau** : la vue Réseau montre les partages connectés, les serveurs enregistrés et
@@ -341,7 +341,7 @@ choisit :
 - l'utilisateur, le domaine (SMB) et le mot de passe, ou une connexion anonyme.
 
 L'adresse construite s'affiche en bas de la fenêtre. Le serveur peut être enregistré
-dans la vue Réseau (sans le mot de passe, dans `~/.config/fichiers/serveurs`), et le
+dans la vue Réseau (sans le mot de passe, dans `~/.config/rse-fs/serveurs`), et le
 mot de passe gardé dans le trousseau du système (GNOME Keyring, KWallet) s'il est
 disponible. Il est alors utilisé directement à la connexion suivante. Le clic droit sur
 un serveur enregistré propose Se connecter, Modifier la connexion et Retirer de la
@@ -350,6 +350,50 @@ liste ; sur un ordinateur découvert, Se connecter avec des identifiants.
 Sous Linux, les connexions passent par l'outil `gio` de GNOME : ce sont les mêmes que
 dans Nautilus. Sous Windows, seuls les partages SMB sont pris en charge (`net use`) ;
 ils s'ouvrent par leur chemin `\\serveur\partage`.
+
+### Disques SharePoint (Microsoft 365)
+
+Un site SharePoint de l'école s'ouvre comme un dossier ordinaire, en lecture et en
+écriture : on enregistre directement depuis LibreOffice ou un éditeur, sans passer par
+le navigateur. C'est l'ancienne application « Disques SharePoint », intégrée à RSE-FS
+(Linux seulement pour l'instant).
+
+Il faut rclone, une seule fois : `brew install rclone` dans un terminal Bluefin.
+
+1. Vue Réseau, bouton « SharePoint… ».
+2. Donner un nom au disque et coller l'adresse du site copiée depuis le navigateur.
+   Une adresse longue (dossier, bibliothèque, page) convient : la ligne verte montre le
+   site retenu, sous-sites compris.
+3. « Se connecter » : la page Microsoft s'ouvre dans le navigateur, on se connecte
+   avec son compte habituel. Si le site a plusieurs bibliothèques de documents,
+   RSE-FS demande laquelle monter.
+4. Le disque est monté dans `~/SharePoint/<nom>` et s'ouvre.
+
+Les disques apparaissent dans la vue Réseau et dans la barre latérale, montés ou non :
+un clic sur un disque non monté le monte, puis l'ouvre. Clic droit : Démonter,
+Modifier, Monter à l'ouverture de session, Supprimer le disque. Si des fichiers sont
+encore ouverts, le démontage est refusé et RSE-FS propose de le forcer.
+
+Les disques de l'ancienne application sont repris au premier lancement, avec leurs
+connexions. On peut ensuite désinstaller « Disques SharePoint ». Pour monter ou
+démonter sans fenêtre :
+
+```
+./RSE-FS-x86_64.AppImage --mount-sharepoint     les disques « automatiques »
+./RSE-FS-x86_64.AppImage --unmount-sharepoint   tous les disques
+```
+
+Les fichiers passent par un cache local (5 Go au plus) et partent sur SharePoint
+quelques secondes après l'enregistrement. Les changements des collègues apparaissent
+en une minute environ. Deux personnes qui modifient le même fichier en même temps ne
+sont pas protégées comme dans Office en ligne : la dernière sauvegarde gagne.
+
+Si la page Microsoft affiche « Approbation de l'administrateur requise », l'école
+bloque rclone. Le service informatique peut l'autoriser, ou fournir une application
+Azure dont on saisit l'ID client, le secret et l'ID du tenant dans « Options avancées ».
+
+Réglages : `~/.config/rse-fs/sharepoint`. Connexions : `~/.config/rclone/rclone.conf`.
+Journaux de montage : `~/.cache/rse-fs/sharepoint-<connexion>.log`.
 
 ## Raccourcis
 

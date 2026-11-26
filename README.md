@@ -51,6 +51,7 @@ Windows 11 conventions on Windows.
 | **Create** | New text, Markdown, Word, Excel and LibreOffice documents straight from the context menu. |
 | **Archives** | Extract and compress ZIP, tar.gz, tar.xz, tar.zst and 7z. |
 | **Network** | SMB, SFTP, FTP, WebDAV and NFS servers, passwords kept in the system keyring. |
+| **SharePoint** | Mount a Microsoft 365 SharePoint site as a regular folder, read and write (Linux, with rclone). |
 | **Fits your desktop** | Follows GNOME settings live (theme, hidden files, sorting, click policy), shares the trash and bookmarks with Nautilus, can replace it as the default file manager. |
 | **Languages** | English, French, German and Italian, picked from your system. |
 

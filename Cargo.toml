@@ -16,6 +16,8 @@ dirs = "5"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 # Langue du système (Windows, macOS ; sous Linux, les variables LANG…)
 sys-locale = "0.3"
+# Réponses de rclone (connexion SharePoint)
+serde_json = "1"
 # Rendu PDF en pur Rust
 hayro = "0.5"
 # Rendu des icônes SVG à la taille exacte de l'écran

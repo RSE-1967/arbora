@@ -131,6 +131,8 @@ bouton Annuler lève un drapeau atomique que la copie vérifie à chaque mégaoc
 | `apps.rs` | applications installées, associations de types, terminal | oui |
 | `favorites.rs` | favoris | oui |
 | `network.rs` | partages réseau avec `gio` | oui |
+| `sharepoint.rs` | disques SharePoint : réglages, rclone (connexion, montage FUSE) | oui |
+| `app/sharepoint_ui.rs` | fenêtre d'ajout, menus et suivi des montages SharePoint | |
 | `fm1.rs` | service D-Bus « Afficher dans le dossier » (Linux) | |
 | `watch.rs` | mise à jour automatique du dossier affiché | oui |
 | `settings.rs` | préférences : lecture et écriture du fichier | oui |
@@ -151,6 +153,7 @@ Les modules marqués « oui » ne dépendent pas de l'interface : leurs tests to
 | resvg | rendu des icônes SVG à la bonne taille (net en HiDPI) |
 | hayro | rendu des PDF en pur Rust |
 | zip | lecture et écriture des documents Office et des archives |
+| serde_json | réponses de rclone pendant la connexion SharePoint |
 | dirs | dossiers personnels (Documents, Téléchargements…) |
 | chrono | dates locales |
 | zbus (Linux) | D-Bus en pur Rust : thème du portail, FileManager1 |
@@ -269,6 +272,28 @@ Ctrl+plus, Ctrl+moins et Ctrl+0 arrivent par `handle_keys` (`Action::GridZoom`,
 `zoom_acc` par `wheel_zoom` : un cran chaque fois que le geste dépasse 15 %. La
 glissière du menu de tri envoie `GridZoomSet`. Après chaque changement, la sélection
 est ramenée à l'écran.
+
+### Disques SharePoint
+
+Repris de l'application « Disques SharePoint ». `sharepoint.rs` ne dépend pas de
+l'interface : réglages (`load`, `save`, format « [Nom] » + « clé = valeur », reprise
+de l'ancien `config.toml`), nettoyage des adresses (`clean_site_url`, sous-sites
+compris), rclone (`mount`, `unmount`, `run_setup`). `bin()` cherche le rclone livré avec
+l'ancienne application, puis le PATH, puis Homebrew.
+
+La connexion suit le mode non interactif de rclone : `config create … --non-interactive`,
+puis une réponse par question (`answer_for`) avec `config update --continue`. Elle tourne
+dans un fil et parle à la fenêtre par `SetupEvent` (étapes, lien de connexion, choix
+de la bibliothèque, fin). Annuler tue le processus rclone ; une connexion à moitié créée
+est retirée.
+
+Dans l'interface (`app/sharepoint_ui.rs`), montage et démontage tournent dans des fils et
+reviennent par `sp_rx` (`SpDone`). Un disque non monté est un élément `sharepoint://nom`
+dans la vue Réseau ; dans la barre latérale, c'est son dossier : `navigate` et `open`
+reconnaissent les deux (`sp_target`) et montent avant d'ouvrir. Le montage à l'ouverture
+de session est un raccourci `~/.config/autostart/rse-fs-sharepoint.desktop` qui lance
+`rse-fs --mount-sharepoint`, tenu à jour à chaque enregistrement. Linux seulement
+(`sharepoint::supported`).
 
 ### Vue en colonnes
 

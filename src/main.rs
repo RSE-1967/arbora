@@ -35,6 +35,7 @@ mod office_parse;
 mod ops;
 mod preview;
 mod settings;
+mod sharepoint;
 mod sorting;
 mod theme;
 mod thumbcache;
@@ -49,6 +50,13 @@ fn main() -> eframe::Result<()> {
     if std::env::args().skip(1).any(|a| a == "--version" || a == "-V") {
         println!("RSE-FS {} — Roberto Segalla (RSE), GPL-3.0", env!("CARGO_PKG_VERSION"));
         return Ok(());
+    }
+    // Disques SharePoint sans fenêtre : montage à l'ouverture de session, démontage
+    if std::env::args().any(|a| a == "--mount-sharepoint") {
+        std::process::exit(sharepoint::mount_auto());
+    }
+    if std::env::args().any(|a| a == "--unmount-sharepoint") {
+        std::process::exit(sharepoint::unmount_all());
     }
     // Argument : dossier ou fichier à afficher, chemin ou URI file:// (%U du .desktop).
     // Les options comme --service (lancement par D-Bus) sont ignorées ici.

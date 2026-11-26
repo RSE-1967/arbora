@@ -30,7 +30,11 @@ use crate::settings::{self, Settings};
 use crate::dialog;
 use crate::sorting::{SortBy, SortChain};
 use crate::archive;
-use crate::{apps, favorites, network, ops};
+use crate::{apps, favorites, network, ops, sharepoint};
+
+// Disques SharePoint : fenêtres et suivi des montages (src/app/sharepoint_ui.rs)
+mod sharepoint_ui;
+use sharepoint_ui::{SpDialog, SpDone};
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -264,6 +268,14 @@ enum Action {
     /// Fenêtre de connexion, vide ou remplie d'après une adresse
     Connect(Option<String>),
     ForgetServer(String),
+    /// Disques SharePoint : ajouter, modifier, monter et ouvrir, démonter,
+    /// supprimer, monter à l'ouverture de session (par nom de disque)
+    SpAdd,
+    SpEdit(String),
+    SpMount(String),
+    SpUnmount(String),
+    SpDelete(String),
+    SpAuto(String),
 }
 
 /// Réglages communs avec Nautilus, tels qu'affichés dans la fenêtre Préférences
@@ -526,6 +538,16 @@ pub struct FileManager {
     about: bool,
     /// Ctrl+molette : geste accumulé depuis le dernier cran
     zoom_acc: f32,
+    /// Disques SharePoint configurés (Linux), fenêtre d'ajout, montages en cours
+    sp_drives: Vec<sharepoint::Drive>,
+    sp_dialog: Option<SpDialog>,
+    sp_tx: mpsc::Sender<SpDone>,
+    sp_rx: Receiver<SpDone>,
+    sp_busy: HashSet<String>,
+    /// Confirmation de suppression (nom du disque)
+    sp_delete: Option<String>,
+    /// Démontage refusé : nom, message, suppression demandée
+    sp_force: Option<(String, String, bool)>,
     /// Largeur des boutons à droite de la barre d'outils (mesurée à chaque image)
     toolbar_right_w: f32,
     /// Vue en colonnes : dossier de la première colonne
@@ -646,6 +668,7 @@ impl FileManager {
         });
         let (count_tx, count_rx) = mpsc::channel();
         let (col_tx, col_rx) = mpsc::channel();
+        let (sp_tx, sp_rx) = mpsc::channel();
         let mut icons = Icons::new(glyphs);
         icons.load_theme(default_icon_theme(desktop), ctx);
         if let Some(t) = fs_ops::trash_files_dir() {
@@ -746,6 +769,13 @@ impl FileManager {
             pending_select: None,
             about: false,
             zoom_acc: 1.0,
+            sp_drives: sharepoint::load(),
+            sp_dialog: None,
+            sp_tx,
+            sp_rx,
+            sp_busy: HashSet::new(),
+            sp_delete: None,
+            sp_force: None,
             toolbar_right_w: 0.0,
             col_root: PathBuf::new(),
             col_cache: std::collections::HashMap::new(),
@@ -873,6 +903,26 @@ impl FileManager {
                     })
                 })
                 .collect();
+            // Disques SharePoint : le dossier s'il est monté, sinon un élément à ouvrir
+            let mounted = if self.sp_drives.is_empty() { Vec::new() } else { sharepoint::mounted_paths() };
+            for d in &self.sp_drives {
+                let entry = if sharepoint::is_mounted_in(&mounted, &d.mount_point) { fs_ops::entry_for(&d.mount_point) } else { None };
+                let mut e = entry.unwrap_or_else(|| Entry {
+                    path: d.uri(),
+                    key: String::new(),
+                    name: String::new(),
+                    is_dir: true,
+                    hidden: false,
+                    is_symlink: false,
+                    size: 0,
+                    child_count: None,
+                    modified: None,
+                    kind: FileKind::Folder,
+                });
+                e.key = crate::natural::sort_key(&d.name);
+                e.name = d.name.clone();
+                self.entries.push(e);
+            }
             // Serveurs enregistrés, puis ordinateurs découverts
             for s in &self.servers {
                 let name = s.display();
@@ -1368,6 +1418,7 @@ impl FileManager {
 
     fn compress_ui(&mut self, ctx: &egui::Context) {
         self.poll_tasks();
+        self.sp_poll();
         // Double clic sur une archive : extraire ou ouvrir ?
         if let Some(p) = self.archive_ask.clone() {
             let heading = tf!("Extraire « {} » ?", short_middle(&name_of(&p), 36));
@@ -1544,6 +1595,11 @@ impl FileManager {
         if path == self.current {
             return;
         }
+        // Disque SharePoint pas encore monté : on le monte, puis on l'ouvre
+        if let Some(d) = self.sp_target(&path) {
+            self.sp_mount(d, true);
+            return;
+        }
         if !path.is_dir() && !matches_virtual(&path) {
             self.error(tf!("« {} » n'est pas un dossier accessible", path.display()));
             return;
@@ -1637,6 +1693,10 @@ impl FileManager {
     }
 
     fn open(&mut self, p: PathBuf) {
+        if let Some(d) = self.sp_target(&p) {
+            self.sp_mount(d, true);
+            return;
+        }
         // Ordinateur du réseau : on s'y connecte
         if p.to_string_lossy().contains("://") {
             let uri = p.to_string_lossy().into_owned();
@@ -2435,6 +2495,20 @@ impl FileManager {
                     server,
                 });
             }
+            Action::SpAdd => self.sp_dialog = Some(SpDialog::new()),
+            Action::SpEdit(name) => {
+                if let Some(d) = self.sp_drives.iter().find(|d| d.name == name) {
+                    self.sp_dialog = Some(SpDialog::edit(d));
+                }
+            }
+            Action::SpMount(name) => {
+                if let Some(d) = self.sp_drives.iter().find(|d| d.name == name).cloned() {
+                    self.sp_mount(d, true);
+                }
+            }
+            Action::SpUnmount(name) => self.sp_unmount(&name, false, false),
+            Action::SpDelete(name) => self.sp_delete = Some(name),
+            Action::SpAuto(name) => self.sp_toggle_auto(&name),
             Action::ForgetServer(uri) => {
                 if let Some(i) = self.servers.iter().position(|s| s.uri() == uri) {
                     let s = self.servers.remove(i);
@@ -3212,9 +3286,10 @@ impl FileManager {
             self.side_items.0 = Instant::now();
             let (tx, rx) = mpsc::channel();
             let (recent, net) = (self.gs.remember_recent, self.net_available);
+            let sp: Vec<(String, PathBuf)> = self.sp_drives.iter().map(|d| (d.name.clone(), d.mount_point.clone())).collect();
             let ctx = self.ctx.clone();
             std::thread::spawn(move || {
-                let _ = tx.send(side_items(recent, net));
+                let _ = tx.send(side_items(recent, net, sp));
                 ctx.request_repaint();
             });
             self.side_rx = Some(rx);
@@ -3558,6 +3633,7 @@ impl FileManager {
         let term_name = self.terminal.as_ref().map(|t| t.name.clone());
         let servers = &self.servers;
         let is_net = self.current == network_path();
+        let sp_drives: &[sharepoint::Drive] = if is_net { &self.sp_drives } else { &[] };
         let multi_count = self.multi.len();
         let current = self.current.clone();
         let gs = &self.gs;
@@ -3621,6 +3697,7 @@ impl FileManager {
                             open: open_info.filter(|(p, _)| *p == e.path).map(|(_, o)| o),
                             terminal: term_name.as_deref(),
                             saved_server: is_net && servers.iter().any(|s| s.uri() == e.path.to_string_lossy()),
+                            sharepoint: sp_drives,
                         };
                         item_menu(ui, e, &info, actions)
                     });
@@ -3661,6 +3738,7 @@ impl FileManager {
         let term_name = self.terminal.as_ref().map(|t| t.name.clone());
         let servers = &self.servers;
         let is_net = self.current == network_path();
+        let sp_drives: &[sharepoint::Drive] = if is_net { &self.sp_drives } else { &[] };
         let multi_count = self.multi.len();
         let current = self.current.clone();
         let single = self.gs.single_click;
@@ -3740,6 +3818,7 @@ impl FileManager {
                             open: open_info.filter(|(p, _)| *p == e.path).map(|(_, o)| o),
                             terminal: term_name.as_deref(),
                             saved_server: is_net && servers.iter().any(|s| s.uri() == e.path.to_string_lossy()),
+                            sharepoint: sp_drives,
                         };
                         item_menu(ui, e, &info, actions)
                     });
@@ -3807,6 +3886,7 @@ impl FileManager {
         let term_name = self.terminal.as_ref().map(|t| t.name.clone());
         let servers = &self.servers;
         let is_net = self.current == network_path();
+        let sp_drives: &[sharepoint::Drive] = if is_net { &self.sp_drives } else { &[] };
         let current = self.current.clone();
         let empty_msg = self.empty_message(in_trash);
         let dragged = self.dragging.as_ref();
@@ -3893,6 +3973,7 @@ impl FileManager {
                                                 open: open_info.filter(|(p, _)| *p == e.path).map(|(_, o)| o),
                                                 terminal: term_name.as_deref(),
                                                 saved_server: is_net && servers.iter().any(|s| s.uri() == e.path.to_string_lossy()),
+                            sharepoint: sp_drives,
                                             };
                                             item_menu(ui, e, &info, actions)
                                         });
@@ -4498,6 +4579,7 @@ impl eframe::App for FileManager {
         self.confirm_ui(ctx);
         self.cred_ui(ctx);
         self.connect_ui(ctx);
+        self.sharepoint_ui(ctx);
         self.open_with_ui(ctx);
         self.props_ui(ctx);
         self.compress_ui(ctx);
@@ -4618,6 +4700,11 @@ impl FileManager {
             if ui.button(t!("Nouvelle connexion…")).on_hover_text(t!("SMB, SSH, FTP, WebDAV, NFS… avec identifiants")).clicked() {
                 actions.push(Action::Connect(None));
             }
+            if sharepoint::supported()
+                && ui.button(t!("SharePoint…")).on_hover_text(t!("Monter un site SharePoint (Microsoft 365) comme un dossier")).clicked()
+            {
+                actions.push(Action::SpAdd);
+            }
             ui.add_space(8.0);
             ui.label(RichText::new(t!("ou adresse")).weak());
             let r = ui.add(
@@ -4640,6 +4727,9 @@ impl FileManager {
             if let Some(u) = &self.mounting {
                 ui.spinner();
                 ui.label(RichText::new(tf!("Connexion à {}…", u)).weak());
+            } else if let Some(name) = self.sp_busy.iter().next() {
+                ui.spinner();
+                ui.label(RichText::new(tf!("Montage de « {} »…", name)).weak());
             }
         });
         ui.add_space(6.0);
@@ -5915,9 +6005,16 @@ struct MenuInfo<'a> {
     terminal: Option<&'a str>,
     /// Serveur enregistré (vue Réseau)
     saved_server: bool,
+    /// Disques SharePoint (vue Réseau seulement, sinon vide)
+    sharepoint: &'a [sharepoint::Drive],
 }
 
 fn item_menu(ui: &mut egui::Ui, e: &Entry, m: &MenuInfo, actions: &mut Vec<Action>) {
+    // Disque SharePoint de la vue Réseau, monté (son dossier) ou non (sharepoint://)
+    if let Some(d) = m.sharepoint.iter().find(|d| e.path == d.mount_point || e.path == d.uri()) {
+        sharepoint_ui::drive_menu(ui, d, e.path == d.mount_point, actions);
+        return;
+    }
     menu_style(ui);
     // Ordinateur découvert sur le réseau : seulement se connecter
     if e.path.to_string_lossy().contains("://") {
@@ -6101,6 +6198,8 @@ pub struct SideItem {
     label: String,
     path: PathBuf,
     group: u8,
+    /// Disque SharePoint (label = nom du disque)
+    sharepoint: bool,
 }
 
 fn recent_path() -> PathBuf {
@@ -6503,6 +6602,20 @@ fn side_menu(ui: &mut egui::Ui, item: &SideItem, actions: &mut Vec<Action>) {
         // Récents, Favoris, Réseau : pas de propriétés
         return;
     }
+    if item.sharepoint {
+        msep(ui);
+        if sharepoint::is_mounted(p) {
+            if mitem(ui, t!("Démonter"), "", true) {
+                actions.push(Action::SpUnmount(item.label.clone()));
+            }
+        } else if mitem(ui, t!("Monter"), "", true) {
+            actions.push(Action::SpMount(item.label.clone()));
+        }
+        if mitem(ui, t!("Modifier…"), "", true) {
+            actions.push(Action::SpEdit(item.label.clone()));
+        }
+        return;
+    }
     if trash {
         if trash_settings_available() {
             msep(ui);
@@ -6576,12 +6689,12 @@ fn edit_bookmarks(path: &Path, label: Option<&str>) -> std::io::Result<()> {
     fs::write(file, gnome::edit_bookmark(&text, path, label))
 }
 
-fn side_items(with_recent: bool, with_network: bool) -> Vec<SideItem> {
+fn side_items(with_recent: bool, with_network: bool, sp: Vec<(String, PathBuf)>) -> Vec<SideItem> {
     let mut v: Vec<SideItem> = Vec::new();
     let mut push = |icon: String, fallback: &'static str, label: &str, p: Option<PathBuf>, group: u8| {
         if let Some(p) = p {
             if (p.is_dir() || matches_virtual(&p)) && !v.iter().any(|i| i.path == p && i.group == group) {
-                v.push(SideItem { icon, fallback, label: label.to_string(), path: p, group });
+                v.push(SideItem { icon, fallback, label: label.to_string(), path: p, group, sharepoint: false });
             }
         }
     };
@@ -6608,6 +6721,10 @@ fn side_items(with_recent: bool, with_network: bool) -> Vec<SideItem> {
     // Partages réseau connectés (les mêmes que dans Nautilus)
     for (label, path) in network::mounted() {
         push("folder-remote-symbolic".into(), "🖧", &label, Some(path), 2);
+    }
+    // Disques SharePoint, montés ou non : un clic monte le disque puis l'ouvre
+    for (name, path) in sp {
+        v.push(SideItem { icon: "folder-remote-symbolic".into(), fallback: "☁", label: name, path, group: 2, sharepoint: true });
     }
     v
 }
