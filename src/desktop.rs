@@ -531,6 +531,26 @@ pub fn ensure_desktop_entry() -> io::Result<()> {
     Ok(())
 }
 
+/// Dock de GNOME : si l'ancien « fichiers.desktop » y était épinglé, RSE-FS prend
+/// sa place (sinon l'épingle disparaît avec l'ancien raccourci)
+pub fn migrate_dock_favorite() {
+    let Ok(out) = std::process::Command::new("gsettings").args(["get", "org.gnome.shell", "favorite-apps"]).output() else {
+        return;
+    };
+    let list = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let (old, new) = (format!("'{OLD_ID}.desktop'"), format!("'{DESKTOP_ID}'"));
+    if !out.status.success() || !list.contains(&old) {
+        return;
+    }
+    let fixed = if list.contains(&new) {
+        // Les deux épinglés : on garde le nouveau seulement
+        list.replace(&format!("{old}, "), "").replace(&format!(", {old}"), "").replace(&old, "")
+    } else {
+        list.replace(&old, &new)
+    };
+    let _ = std::process::Command::new("gsettings").args(["set", "org.gnome.shell", "favorite-apps", &fixed]).status();
+}
+
 fn fm1_service(exec: &Path) -> String {
     format!("[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec=\"{}\" --service\n", exec.display())
 }

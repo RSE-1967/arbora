@@ -28,8 +28,8 @@ Windows, il suit les codes de Windows 11.
 </p>
 
 - **Linux** : un seul fichier, pour toutes les distributions. Le rendre exécutable
-  (`chmod +x RSE-FS-x86_64.AppImage`), puis le lancer. Gear Lever l'ajoute au menu des
-  applications.
+  (`chmod +x RSE-FS-x86_64.AppImage`), puis le lancer. Il s'ajoute tout seul au menu
+  des applications : pas besoin d'outil d'intégration comme Gear Lever.
 - **Windows 10 et 11** : un seul fichier, rien à installer. Le programme n'est pas encore
   signé : si Windows affiche « Windows a protégé votre ordinateur », cliquer sur
   « Informations complémentaires », puis « Exécuter quand même ».

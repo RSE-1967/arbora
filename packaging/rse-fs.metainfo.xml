@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   Fiche AppStream de RSE-FS : texte affiché par les logithèques (GNOME Logiciels,
-  Discover, Flathub). RSE-1967 (nom GitHub) et rse_1967 (le même en minuscules, « - » devenu « _ »)
+  Discover, Flathub). @OWNER@ (nom GitHub) et @OWNER_ID@ (le même en minuscules, « - » devenu « _ »)
   sont remplacés par publier-github.sh ;
   preparer-flathub.sh en tire la version Flathub (identifiant io.github.<nom>.RseFs).
   RSE-FS — créé par Roberto Segalla (RSE).
@@ -15,7 +15,7 @@
   <summary xml:lang="fr">Gestionnaire de fichiers rapide avec aperçu intégré</summary>
   <summary xml:lang="de">Schnelle Dateiverwaltung mit integrierter Vorschau</summary>
   <summary xml:lang="it">Gestore di file veloce con anteprima integrata</summary>
-  <developer id="io.github.rse_1967">
+  <developer id="io.github.@OWNER_ID@">
     <name>Roberto Segalla (RSE)</name>
   </developer>
   <description>
@@ -56,17 +56,17 @@
   <provides>
     <binary>rse-fs</binary>
   </provides>
-  <url type="homepage">https://github.com/RSE-1967/rse-fs</url>
-  <url type="bugtracker">https://github.com/RSE-1967/rse-fs/issues</url>
-  <url type="vcs-browser">https://github.com/RSE-1967/rse-fs</url>
+  <url type="homepage">https://github.com/@OWNER@/rse-fs</url>
+  <url type="bugtracker">https://github.com/@OWNER@/rse-fs/issues</url>
+  <url type="vcs-browser">https://github.com/@OWNER@/rse-fs</url>
   <screenshots>
     <screenshot type="default">
       <caption>Grid view with preview</caption>
-      <image>https://raw.githubusercontent.com/RSE-1967/rse-fs/main/docs/captures/grille.png</image>
+      <image>https://raw.githubusercontent.com/@OWNER@/rse-fs/main/docs/captures/grille.png</image>
     </screenshot>
     <screenshot>
       <caption>Column view</caption>
-      <image>https://raw.githubusercontent.com/RSE-1967/rse-fs/main/docs/captures/colonnes.png</image>
+      <image>https://raw.githubusercontent.com/@OWNER@/rse-fs/main/docs/captures/colonnes.png</image>
     </screenshot>
   </screenshots>
   <categories>

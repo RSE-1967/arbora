@@ -67,6 +67,11 @@ pub fn build(path: &Path) -> Preview {
 /// Largeur d'affichage voulue pour un PDF, en pixels de l'écran, mémorisée par `show`
 pub const PDF_PX_ID: &str = "pdf_px_voulu";
 
+/// Filtrage des images réduites à l'affichage. Sans mipmaps, une photo de 4000 px
+/// montrée sur 500 ne lit qu'un pixel sur huit : image granuleuse et floue à la fois.
+const SMOOTH: egui::TextureOptions =
+    egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
+
 /// Comme `build`, en choisissant la page affichée (PDF, feuille Excel) et la largeur
 /// en pixels du rendu PDF : la page est dessinée à la taille exacte de l'écran.
 pub fn build_page(path: &Path, pdf_page: usize, pdf_px: u32) -> Preview {
@@ -346,7 +351,7 @@ fn pdf_texture(ctx: &egui::Context, key: &str, rgba: &[u8], size: [usize; 2]) ->
     let t = ctx.load_texture(
         key,
         egui::ColorImage::from_rgba_unmultiplied(size, rgba),
-        egui::TextureOptions::LINEAR,
+        SMOOTH,
     );
     ctx.data_mut(|d| d.insert_temp(id, (key.to_string(), t.clone())));
     t
@@ -736,6 +741,7 @@ pub fn show(ui: &mut egui::Ui, icons: &crate::icons::Icons, p: &Preview, large: 
                 ui.vertical_centered(|ui| {
                     ui.add(
                         egui::Image::new(uri.as_str())
+                            .texture_options(SMOOTH)
                             .max_width(w)
                             .max_height(max_h)
                             .maintain_aspect_ratio(true)
@@ -839,8 +845,15 @@ pub fn show(ui: &mut egui::Ui, icons: &crate::icons::Icons, p: &Preview, large: 
                 let w_pt = max.x.min(max.y / aspect).max(40.0);
                 let px = (w_pt * ppp).round();
                 let disp = egui::vec2(px / ppp, px / ppp * aspect);
-                // L'application relance le rendu si la page n'a pas la bonne taille
-                ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new(PDF_PX_ID), px as u32));
+                // L'application relance le rendu si la page n'a pas la bonne taille.
+                // Panneau d'aperçu et aperçu rapide peuvent montrer la page en même
+                // temps : la plus grande largeur demandée l'emporte, sinon la grande
+                // fenêtre agrandirait un rendu fait pour le panneau (image floue)
+                ui.ctx().data_mut(|d| {
+                    let id = egui::Id::new(PDF_PX_ID);
+                    let want = d.get_temp::<u32>(id).map_or(px as u32, |o| o.max(px as u32));
+                    d.insert_temp(id, want);
+                });
                 ui.vertical_centered(|ui| {
                     egui::Frame::none()
                         .stroke(egui::Stroke::new(1.0_f32, ui.visuals().widgets.noninteractive.bg_stroke.color))

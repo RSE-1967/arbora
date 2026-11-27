@@ -26,6 +26,7 @@ use crate::icons::Icons;
 use crate::gnome::{self, GnomeSettings, WinButton};
 use crate::theme::{self, Palette, SystemPrefs};
 use crate::thumbs::{Thumb, Thumbs};
+use crate::winassoc;
 use crate::settings::{self, Settings};
 use crate::dialog;
 use crate::sorting::{SortBy, SortChain};
@@ -124,12 +125,33 @@ struct Clip {
 /// « Ouvrir avec une autre application »
 struct OpenDialog {
     files: Vec<PathBuf>,
+    /// Type MIME (Linux) ou extension « .pdf » (Windows)
     mime: String,
     recommended: Vec<apps::AppInfo>,
     others: Vec<apps::AppInfo>,
     chosen: Option<String>,
     always: bool,
     filter: String,
+    /// Windows : associations propres à RSE-FS (voir winassoc)
+    win: bool,
+    /// Windows : applications lues dans le registre, en arrière-plan
+    loading: Option<mpsc::Receiver<(Vec<winassoc::WinApp>, Vec<winassoc::WinApp>)>>,
+    /// Windows : programme choisi avec « Parcourir… »
+    browse: Option<mpsc::Receiver<Option<PathBuf>>>,
+}
+
+/// Windows : entrée « Application par défaut de Windows » de la boîte « Ouvrir avec »
+const WIN_DEFAULT: &str = "::windows";
+
+/// Windows : une application du registre présentée comme une application Linux.
+/// L'identifiant est la ligne de commande.
+fn win_app_info(a: &winassoc::WinApp) -> apps::AppInfo {
+    apps::AppInfo {
+        id: a.command.clone(),
+        name: a.name.clone(),
+        icon: None,
+        path: PathBuf::from(winassoc::split_command(&a.command).0),
+    }
 }
 
 /// Fenêtre Propriétés
@@ -1088,7 +1110,17 @@ impl FileManager {
 
 
     /// Applications pour le fichier sélectionné, cherchées en arrière-plan
+    #[cfg_attr(target_os = "windows", allow(unreachable_code))]
     fn request_open_info(&mut self, target: PathBuf) {
+        // Windows : seule l'application choisie dans RSE-FS est connue (pour le menu)
+        #[cfg(target_os = "windows")]
+        {
+            self.open_info = winassoc::get(&target).map(|a| {
+                let info = apps::OpenWith { mime: winassoc::ext_of(&target), default: Some(win_app_info(&a)), others: Vec::new() };
+                (target.clone(), info)
+            });
+            return;
+        }
         let Some(index) = self.app_index.clone() else { return };
         if target == self.current || target.to_string_lossy().contains("://") || target.is_dir() {
             return;
@@ -1124,8 +1156,7 @@ impl FileManager {
     fn open_with_dialog(&mut self, p: PathBuf) {
         #[cfg(target_os = "windows")]
         {
-            // Boîte « Ouvrir avec » de Windows
-            let _ = std::process::Command::new("rundll32").arg("shell32.dll,OpenAs_RunDLL").arg(&p).spawn();
+            self.open_with_dialog_win(p);
             return;
         }
         #[allow(unreachable_code)]
@@ -1142,7 +1173,71 @@ impl FileManager {
             let others: Vec<apps::AppInfo> =
                 index.visible().into_iter().filter(|a| !recommended.iter().any(|r| r.id == a.id)).collect();
             let chosen = recommended.first().map(|a| a.id.clone());
-            self.open_dialog = Some(OpenDialog { files, mime, recommended, others, chosen, always: false, filter: String::new() });
+            self.open_dialog = Some(OpenDialog {
+                files,
+                mime,
+                recommended,
+                others,
+                chosen,
+                always: false,
+                filter: String::new(),
+                win: false,
+                loading: None,
+                browse: None,
+            });
+        }
+    }
+
+    /// Windows : boîte « Ouvrir avec » de RSE-FS. La boîte de Windows
+    /// (OpenAs_RunDLL) ne retient pas le choix quand un autre programme l'ouvre, et
+    /// Windows interdit de changer son application par défaut : le choix « Toujours »
+    /// est donc gardé par RSE-FS (winassoc).
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    fn open_with_dialog_win(&mut self, p: PathBuf) {
+        let files = if p == self.current { vec![p.clone()] } else { self.targets(&p) };
+        let ext = winassoc::ext_of(&p);
+        let (tx, rx) = mpsc::channel();
+        let (e, ctx) = (ext.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(winassoc::candidates(&e));
+            ctx.request_repaint();
+        });
+        let mut recommended: Vec<apps::AppInfo> = winassoc::get(&p).iter().map(win_app_info).collect();
+        recommended.push(apps::AppInfo {
+            id: WIN_DEFAULT.into(),
+            name: t!("Application par défaut de Windows").into(),
+            icon: None,
+            path: PathBuf::new(),
+        });
+        let chosen = recommended.first().map(|a| a.id.clone());
+        self.open_dialog = Some(OpenDialog {
+            files,
+            mime: ext,
+            recommended,
+            others: Vec::new(),
+            chosen,
+            always: false,
+            filter: String::new(),
+            win: true,
+            loading: Some(rx),
+            browse: None,
+        });
+    }
+
+    /// Ouvre un fichier avec son application : celle choisie dans RSE-FS (Windows),
+    /// sinon celle du système
+    fn open_file(&mut self, p: &Path) {
+        #[cfg(target_os = "windows")]
+        {
+            if let Some(a) = winassoc::get(p) {
+                if let Err(e) = winassoc::launch(&a, &[p.to_path_buf()]) {
+                    self.error(tf!("Impossible de lancer {} : {}", a.name, e));
+                }
+                return;
+            }
+        }
+        if let Err(e) = fs_ops::open_default(p) {
+            self.error(tf!("Impossible d'ouvrir « {} » : {}", name_of(p), e));
         }
     }
 
@@ -1181,9 +1276,38 @@ impl FileManager {
 
     fn open_with_ui(&mut self, ctx: &egui::Context) {
         let Some(mut d) = self.open_dialog.take() else { return };
+        // Windows : applications du registre et programme choisi à la main
+        if let Some((rec, oth)) = d.loading.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            d.loading = None;
+            for a in rec.iter().map(win_app_info) {
+                if !d.recommended.iter().any(|r| r.id == a.id || r.name == a.name) {
+                    // avant « Application par défaut de Windows », toujours en dernier
+                    let at = d.recommended.len().saturating_sub(1);
+                    d.recommended.insert(at, a);
+                }
+            }
+            for a in oth.iter().map(win_app_info) {
+                if !d.recommended.iter().chain(d.others.iter()).any(|r| r.id == a.id || r.name == a.name) {
+                    d.others.push(a);
+                }
+            }
+        }
+        if let Some(r) = d.browse.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            d.browse = None;
+            if let Some(exe) = r {
+                let a = win_app_info(&winassoc::from_exe(&exe));
+                d.others.retain(|o| o.id != a.id);
+                if !d.recommended.iter().any(|o| o.id == a.id) {
+                    d.recommended.insert(0, a.clone());
+                }
+                d.chosen = Some(a.id);
+            }
+        }
         let mut open = true;
         let mut go = false;
         let mut cancel = false;
+        let mut browse = false;
+        let mut system = false;
         let icons = &self.icons;
         let title = if d.files.len() == 1 { format!("« {} »", name_of(&d.files[0])) } else { tf!("{} fichiers", d.files.len()) };
         egui::Window::new(t!("Ouvrir avec"))
@@ -1234,9 +1358,31 @@ impl FileManager {
                         }
                     }
                 });
+                if d.loading.is_some() {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(RichText::new(t!("Recherche des applications…")).weak());
+                    });
+                }
+                if d.win {
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        if ui.add_enabled(d.browse.is_none(), egui::Button::new(t!("Parcourir…"))).clicked() {
+                            browse = true;
+                        }
+                        if d.files.len() == 1 && ui.button(t!("Autres applications de Windows…")).clicked() {
+                            system = true;
+                        }
+                    });
+                }
                 ui.add_space(6.0);
-                if d.files.len() == 1 && !d.files[0].is_dir() {
-                    ui.checkbox(&mut d.always, t!("Toujours utiliser pour ce type de fichier"));
+                if d.files.len() == 1 && !d.files[0].is_dir() && !(d.win && d.mime.is_empty()) {
+                    let label = if d.win {
+                        t!("Toujours utiliser dans RSE-FS pour ce type de fichier")
+                    } else {
+                        t!("Toujours utiliser pour ce type de fichier")
+                    };
+                    ui.checkbox(&mut d.always, label);
                 }
                 ui.add_space(6.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1248,7 +1394,25 @@ impl FileManager {
                     }
                 });
             });
-        if go {
+        if browse {
+            let (tx, rx) = mpsc::channel();
+            let ctx = self.ctx.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(winassoc::browse_exe(t!("Choisir un programme")));
+                ctx.request_repaint();
+            });
+            d.browse = Some(rx);
+        }
+        if system {
+            winassoc::system_dialog(&d.files[0]);
+            return;
+        }
+        if go && d.win {
+            let app = d.recommended.iter().chain(d.others.iter()).find(|a| Some(&a.id) == d.chosen.as_ref()).cloned();
+            if let Some(app) = app {
+                self.win_open_chosen(&d, &app);
+            }
+        } else if go {
             let app = d.recommended.iter().chain(d.others.iter()).find(|a| Some(&a.id) == d.chosen.as_ref()).cloned();
             if let Some(app) = app {
                 if let Err(e) = apps::launch(&app, &d.files) {
@@ -1266,6 +1430,31 @@ impl FileManager {
             }
         } else if open && !cancel {
             self.open_dialog = Some(d);
+        }
+    }
+
+    /// Windows : lance l'application choisie et retient le choix si demandé
+    fn win_open_chosen(&mut self, d: &OpenDialog, app: &apps::AppInfo) {
+        let wa = winassoc::WinApp { name: app.name.clone(), command: app.id.clone() };
+        if app.id == WIN_DEFAULT {
+            for f in &d.files {
+                if let Err(e) = fs_ops::open_default(f) {
+                    self.error(tf!("Impossible d'ouvrir « {} » : {}", name_of(f), e));
+                }
+            }
+        } else if let Err(e) = winassoc::launch(&wa, &d.files) {
+            self.error(tf!("Impossible de lancer {} : {}", app.name, e));
+        }
+        if d.always {
+            let saved = if app.id == WIN_DEFAULT { winassoc::set(&d.mime, None) } else { winassoc::set(&d.mime, Some(&wa)) };
+            match saved {
+                Ok(()) if app.id == WIN_DEFAULT => self.info(tf!("Les fichiers {} s'ouvriront avec l'application de Windows", d.mime)),
+                Ok(()) => self.info(tf!("{} ouvrira désormais ce type de fichier", app.name)),
+                Err(e) => self.error(tf!("Réglage non enregistré : {}", e)),
+            }
+            if let Some(t) = self.selected.clone() {
+                self.request_open_info(t);
+            }
         }
     }
 
@@ -1439,11 +1628,7 @@ impl FileManager {
                 self.archive_ask = None;
             }
             match answer {
-                Some(1) => {
-                    if let Err(e) = fs_ops::open_default(&p) {
-                        self.error(tf!("Impossible d'ouvrir « {} » : {}", name_of(&p), e));
-                    }
-                }
+                Some(1) => self.open_file(&p),
                 Some(2) => self.apply(ctx, Action::Extract(p, archive::Into_::Smart, None)),
                 _ => {}
             }
@@ -1717,8 +1902,8 @@ impl FileManager {
             } else {
                 self.archive_ask = Some(p);
             }
-        } else if let Err(e) = fs_ops::open_default(&p) {
-            self.error(tf!("Impossible d'ouvrir « {} » : {}", name_of(&p), e));
+        } else {
+            self.open_file(&p);
         }
     }
 
@@ -2255,11 +2440,7 @@ impl FileManager {
                 }
             }
             Action::Open(p) => self.open(p),
-            Action::OpenExternal(p) => {
-                if let Err(e) = fs_ops::open_default(&p) {
-                    self.error(tf!("Impossible d'ouvrir : {}", e));
-                }
-            }
+            Action::OpenExternal(p) => self.open_file(&p),
             Action::Navigate(p) => self.navigate(p),
             Action::Back => self.go_back(),
             Action::Forward => self.go_forward(),

@@ -24,8 +24,8 @@ Sommaire : [Installer](#installer) · [Utiliser](#utiliser) · [Raccourcis](#rac
 Dans l'onglet **Releases** du dépôt GitHub, chaque version propose :
 
 - `RSE-FS-x86_64.AppImage` pour Linux : le rendre exécutable
-  (`chmod +x RSE-FS-x86_64.AppImage`), puis le lancer. Pour l'avoir dans le menu des
-  applications, l'ouvrir avec Gear Lever (Flathub) ;
+  (`chmod +x RSE-FS-x86_64.AppImage`), puis le lancer. Il s'ajoute tout seul au menu des
+  applications et au dock (raccourci `~/.local/share/applications/rse-fs.desktop`) ;
 - `RSE-FS.exe` pour Windows 10 et 11 : un seul fichier, rien à installer. Au premier
   lancement, Windows peut afficher « Windows a protégé votre ordinateur », parce que
   le programme n'est pas signé : cliquer sur « Informations complémentaires », puis
@@ -58,7 +58,12 @@ chmod +x RSE-FS-x86_64.AppImage
 ./RSE-FS-x86_64.AppImage
 ```
 
-Pour l'ajouter au menu des applications, ouvrez l'AppImage avec Gear Lever (Flathub).
+Au premier lancement, RSE-FS s'ajoute tout seul au menu des applications, avec son
+icône. Si l'AppImage est déplacée, le raccourci suit au lancement suivant. N'utilisez
+pas en plus Gear Lever ou AppImageLauncher : ils créeraient un second raccourci
+« RSE-FS » avec une icône générique, et le dock pourrait rattacher la fenêtre au
+mauvais. Si c'est déjà fait, supprimez leur fichier `.desktop` dans
+`~/.local/share/applications` (pas l'AppImage) et gardez `rse-fs.desktop`.
 L'AppImage n'a pas besoin de FUSE 2. Le conteneur se supprime avec
 `distrobox rm fichiers-build`.
 
@@ -486,6 +491,19 @@ suit la norme freedesktop, elle est donc partagée avec GNOME Fichiers.
 
 Sous Windows, la suppression utilise la Corbeille de Windows et les disques C:, D:…
 apparaissent dans la barre latérale. Sous macOS, la corbeille du Finder est utilisée.
+
+« Ouvrir avec une autre application » affiche sous Windows la liste des programmes que
+Windows propose pour ce type de fichier, plus Bloc-notes, Paint et Edge. « Parcourir… »
+permet de choisir n'importe quel programme (.exe). Si la case « Toujours utiliser dans
+RSE-FS pour ce type de fichier » est cochée, le double-clic sur un fichier de ce type
+lance ce programme, et le menu affiche « Ouvrir avec » suivi de son nom. Choisir
+« Application par défaut de Windows » avec la case cochée annule ce choix.
+
+Le choix vaut dans RSE-FS seulement : depuis Windows 10, aucun programme n'a le droit
+de changer l'application par défaut du système. Pour l'Explorateur, passez par
+« Autres applications de Windows… » (la boîte de Windows) ou les Paramètres de Windows.
+Les choix sont enregistrés dans `%APPDATA%\rse-fs\associations`, un fichier texte
+qu'on peut aussi modifier à la main.
 
 ## Apparence
 

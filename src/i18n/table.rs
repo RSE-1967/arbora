@@ -506,4 +506,13 @@ pub const T: &[[&str; 4]] = &[
     ["rclone manque : dans un terminal, tapez « brew install rclone », puis rouvrez RSE-FS.", "rclone is missing: in a terminal, type “brew install rclone”, then reopen RSE-FS.", "rclone fehlt: Geben Sie in einem Terminal „brew install rclone“ ein und öffnen Sie RSE-FS erneut.", "rclone manca: in un terminale digiti «brew install rclone», poi riapra RSE-FS."],
     ["« {} » ne sera plus monté à l'ouverture de session", "“{}” will no longer be mounted at login", "„{}“ wird bei der Anmeldung nicht mehr eingehängt", "«{}» non verrà più montata all'accesso"],
     ["« {} » sera monté à l'ouverture de session", "“{}” will be mounted at login", "„{}“ wird bei der Anmeldung eingehängt", "«{}» verrà montata all'accesso"],
+    ["Bloc-notes", "Notepad", "Editor", "Blocco note"],
+    ["Visionneuse de photos Windows", "Windows Photo Viewer", "Windows-Fotoanzeige", "Visualizzatore foto di Windows"],
+    ["Application par défaut de Windows", "Windows default app", "Standard-App von Windows", "App predefinita di Windows"],
+    ["Recherche des applications…", "Looking for applications…", "Anwendungen werden gesucht …", "Ricerca delle applicazioni…"],
+    ["Autres applications de Windows…", "More Windows apps…", "Weitere Windows-Apps …", "Altre app di Windows…"],
+    ["Toujours utiliser dans RSE-FS pour ce type de fichier", "Always use in RSE-FS for this file type", "In RSE-FS immer für diesen Dateityp verwenden", "Usa sempre in RSE-FS per questo tipo di file"],
+    ["Choisir un programme", "Choose a program", "Programm auswählen", "Scegli un programma"],
+    ["Les fichiers {} s'ouvriront avec l'application de Windows", "{} files will open with the Windows app", "{}-Dateien werden mit der Windows-App geöffnet", "I file {} si apriranno con l'app di Windows"],
+    ["Parcourir…", "Browse…", "Durchsuchen …", "Sfoglia…"],
 ];

@@ -41,6 +41,7 @@ mod theme;
 mod thumbcache;
 mod thumbs;
 mod watch;
+mod winassoc;
 
 use eframe::egui;
 use std::path::PathBuf;
@@ -88,12 +89,14 @@ fn main() -> eframe::Result<()> {
     theme::prefetch_system(desk);
     icons::prefetch(app::default_icon_theme(desk));
     // Raccourci et icône pour le dock de GNOME (en arrière-plan, sans retarder l'ouverture)
-    // (pas dans un Flatpak : le paquet installe lui-même raccourci et icône)
+    // (pas dans un Flatpak : le paquet installe lui-même raccourci et icône).
+    // Écrit AVANT la fenêtre : GNOME associe la fenêtre à son raccourci au moment où
+    // elle apparaît ; un raccourci créé après lui laisserait l'icône générique. Les
+    // fichiers ne sont réécrits que s'ils ont changé : quelques lectures, rien de plus.
     #[cfg(target_os = "linux")]
     if std::env::var_os("FLATPAK_ID").is_none() {
-        std::thread::spawn(|| {
-            let _ = desktop::ensure_desktop_entry();
-        });
+        let _ = desktop::ensure_desktop_entry();
+        std::thread::spawn(desktop::migrate_dock_favorite);
     }
     // Sous GNOME, la barre de titre est dessinée par l'application, comme Nautilus
     let csd = cfg!(target_os = "linux") && matches!(desk, desktop::Desktop::Gnome | desktop::Desktop::OtherLinux);

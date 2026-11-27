@@ -14,7 +14,10 @@ identifiant de fenêtre Wayland, que GNOME relie au raccourci pour l'icône du d
 l'identifiant de fenêtre est `FLATPAK_ID` et le raccourci n'est pas écrit par
 l'application. L'ancien nom « fichiers » est repris une fois : `migrate_old_name`
 renomme les dossiers de préférences et de données, `ensure_desktop_entry` retire
-l'ancien raccourci et transfère le réglage « gestionnaire par défaut ». L'attribut
+l'ancien raccourci et transfère le réglage « gestionnaire par défaut » ;
+`migrate_dock_favorite` remplace l'ancien raccourci épinglé au dock de GNOME. Le
+raccourci est écrit avant l'ouverture de la fenêtre (`main.rs`) : GNOME relie la
+fenêtre à son raccourci, donc à son icône, au moment où elle apparaît. L'attribut
 du trousseau reste `fichiers`, pour retrouver les mots de passe déjà enregistrés.
 
 Publication : `.github/workflows/` (vérification à chaque envoi, AppImage et .exe à
@@ -129,6 +132,7 @@ bouton Annuler lève un drapeau atomique que la copie vérifie à chaque mégaoc
 | `desktop.rs` | détection du système, thèmes d'icônes, intégration par défaut | oui |
 | `gnome.rs` | réglages GNOME et Nautilus, signets, fichiers récents, dates | oui |
 | `apps.rs` | applications installées, associations de types, terminal | oui |
+| `winassoc.rs` | « Ouvrir avec » sous Windows : registre, associations propres à RSE-FS | oui |
 | `favorites.rs` | favoris | oui |
 | `network.rs` | partages réseau avec `gio` | oui |
 | `sharepoint.rs` | disques SharePoint : réglages, rclone (connexion, montage FUSE) | oui |
@@ -215,6 +219,12 @@ opérations.
 d'écart, la page est redessinée par le fil de l'aperçu à la bonne taille. La texture
 est ainsi affichée pixel pour pixel, sans réduction floue ou crénelée.
 
+Quand le panneau d'aperçu et l'aperçu rapide (Espace) montrent la même page, chacun
+note sa largeur dans la même image : la plus grande l'emporte. Avant, la dernière
+écrite gagnait, et l'aperçu rapide pouvait agrandir un rendu fait pour le panneau.
+Le panneau réduit alors la grande texture ; les textures des PDF et des photos ont
+des mipmaps (`preview::SMOOTH`) pour que cette réduction reste propre.
+
 ### Miniatures
 
 Les demandes vont dans une pile commune aux fils de travail : la plus récente est
@@ -272,6 +282,23 @@ Ctrl+plus, Ctrl+moins et Ctrl+0 arrivent par `handle_keys` (`Action::GridZoom`,
 `zoom_acc` par `wheel_zoom` : un cran chaque fois que le geste dépasse 15 %. La
 glissière du menu de tri envoie `GridZoomSet`. Après chaque changement, la sélection
 est ramenée à l'écran.
+
+### « Ouvrir avec » sous Windows
+
+Windows 10 et 11 protègent l'application par défaut par une empreinte que seul
+l'Explorateur sait calculer : un autre programme ne peut pas la changer, et la boîte
+`OpenAs_RunDLL` qu'il ouvre ne retient pas le choix. RSE-FS garde donc ses propres
+associations (`winassoc.rs`, fichier `associations` à côté des préférences, une ligne
+« .ext = nom | commande »).
+
+La boîte « Ouvrir avec » est la même que sous Linux (`OpenDialog`, champ `win`). Les
+applications Windows y prennent la forme d'un `apps::AppInfo` dont l'identifiant est
+la ligne de commande. `winassoc::candidates` lit le registre dans un fil (`reg query`
+sans fenêtre) : `UserChoice`, type de l'extension, `OpenWithProgids`, `OpenWithList`,
+puis `Applications\<exe>` et `App Paths`. Les applications du Store (AppX) sont
+laissées à la boîte de Windows. `open_file` passe par l'association avant
+`fs_ops::open_default`. L'analyse (sortie de `reg`, %1, %VAR%, noms) est testée sous
+Linux.
 
 ### Disques SharePoint
 

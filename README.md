@@ -28,7 +28,7 @@ Windows 11 conventions on Windows.
 </p>
 
 - **Linux**: one file, any distribution. Make it executable (`chmod +x RSE-FS-x86_64.AppImage`)
-  and run it. Gear Lever adds it to your applications menu.
+  and run it. It adds itself to the applications menu; no AppImage integration tool needed.
 - **Windows 10 and 11**: one file, nothing to install. The program is not signed yet, so
   Windows may show "Windows protected your PC": click "More info", then "Run anyway".
 
