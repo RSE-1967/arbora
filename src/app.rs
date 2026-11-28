@@ -3222,7 +3222,8 @@ impl FileManager {
             }
             let chain = self.sort.clone();
             let (show_preview, sort_bar) = (self.show_preview, self.settings.sort_bar);
-            self.icons.menu(ui, "pan-down-symbolic", "⌄", |ui| {
+            let tip = t!("Vue, taille des icônes et tri");
+            self.icons.menu_chevron(ui, |ui| {
                 ui.set_min_width(240.0);
                 ui.label(RichText::new(t!("Vue")).weak());
                 for (v, label) in [(ViewMode::List, t!("Liste")), (ViewMode::Grid, t!("Grille")), (ViewMode::Columns, t!("Colonnes"))] {
@@ -3278,7 +3279,8 @@ impl FileManager {
                 }
                 ui.separator();
                 ui.label(RichText::new(t!("Maj+clic : ajouter comme critère suivant")).weak().small());
-            });
+            })
+            .on_hover_text(tip);
             ui.spacing_mut().item_spacing.x = 6.0;
             if !right_buttons.is_empty() {
                 ui.add_space(8.0);

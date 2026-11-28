@@ -515,4 +515,5 @@ pub const T: &[[&str; 4]] = &[
     ["Les fichiers {} s'ouvriront avec l'application de Windows", "{} files will open with the Windows app", "{}-Dateien werden mit der Windows-App geöffnet", "I file {} si apriranno con l'app di Windows"],
     ["Parcourir…", "Browse…", "Durchsuchen …", "Sfoglia…"],
     ["Barre de tri", "Sort bar", "Sortierleiste", "Barra di ordinamento"],
+    ["Vue, taille des icônes et tri", "View, icon size and sorting", "Ansicht, Symbolgrösse und Sortierung", "Vista, dimensione icone e ordinamento"],
 ];

@@ -398,6 +398,25 @@ impl Icons {
     }
 }
 
+impl Icons {
+    /// Flèche ▾ d'un menu, dessinée au trait dans la couleur du texte : nette et bien
+    /// visible quel que soit le thème d'icônes (l'icône « pan-down » est petite et
+    /// pâle dans plusieurs thèmes)
+    pub fn menu_chevron<R>(&self, ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> egui::Response {
+        let r = ui
+            .scope(|ui| {
+                ui.spacing_mut().button_padding.x = 5.0;
+                ui.menu_button("    ", add_contents).response
+            })
+            .inner;
+        let c = r.rect.center();
+        let (w, h) = (4.0, 2.2);
+        let pts = vec![egui::pos2(c.x - w, c.y - h), egui::pos2(c.x, c.y + h), egui::pos2(c.x + w, c.y - h)];
+        ui.painter().add(egui::Shape::line(pts, egui::Stroke::new(1.6_f32, ui.visuals().text_color())));
+        r
+    }
+}
+
 /// Nom d'icône des dossiers personnels particuliers (Documents, Images…).
 /// Les dossiers personnels ne sont recherchés qu'une fois (lecture de user-dirs.dirs).
 pub fn special_folder(path: &Path) -> Option<&'static str> {

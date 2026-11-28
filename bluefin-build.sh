@@ -6,7 +6,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 SRC="$(pwd)"
 # Nom gardé de l'ancienne version : le conteneur déjà créé reste utilisable
-BOX="fichiers-build"
+# Nom du conteneur : BOX=tauri ./bluefin-build.sh pour en utiliser un autre
+BOX="${BOX:-fichiers-build}"
 FEDORA="$(rpm -E %fedora 2>/dev/null || echo 42)"
 
 if ! podman container exists "$BOX" 2>/dev/null; then

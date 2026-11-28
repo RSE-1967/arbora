@@ -95,6 +95,11 @@
     <display_length compare="ge">720</display_length>
   </requires>
   <releases>
+    <release version="1.2.0" date="2026-11-28">
+      <description>
+        <p>SharePoint drives (Linux), lighter GNOME-style header bar, sharper quick look on scaled screens, remembered “Open With” choices on Windows.</p>
+      </description>
+    </release>
     <release version="1.1.0" date="2026-11-26">
       <description>
         <p>Column view, adjustable icon size in grid view, English, German and Italian translations, new name RSE-FS.</p>
