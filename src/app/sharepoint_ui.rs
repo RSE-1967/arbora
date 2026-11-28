@@ -1,8 +1,8 @@
-//! Disques SharePoint dans RSE-FS : fenêtre d'ajout et de modification, menus,
+//! Disques SharePoint dans Arbora : fenêtre d'ajout et de modification, menus,
 //! montage et démontage en arrière-plan. Le travail avec rclone est dans
 //! `crate::sharepoint` ; ici, seulement l'interface et le suivi des fils.
 //!
-//! RSE-FS — créé par Roberto Segalla (RSE).
+//! Arbora — créé par Roberto Segalla (RSE).
 
 use super::*;
 use crate::sharepoint::{self, Drive, SetupEvent};
@@ -407,7 +407,7 @@ impl FileManager {
                 });
                 if !sharepoint::available() {
                     ui.add_space(4.0);
-                    ui.label(RichText::new(t!("rclone manque : dans un terminal, tapez « brew install rclone », puis rouvrez RSE-FS.")).small().color(red));
+                    ui.label(RichText::new(t!("rclone manque : dans un terminal, tapez « brew install rclone », puis rouvrez Arbora.")).small().color(red));
                 }
                 if let Some(e) = &d.error {
                     ui.add_space(4.0);
@@ -453,7 +453,7 @@ impl FileManager {
         } else if site.is_none() {
             Some(t!("Collez l'adresse d'un site SharePoint."))
         } else if !sharepoint::available() {
-            Some(t!("rclone manque : dans un terminal, tapez « brew install rclone », puis rouvrez RSE-FS."))
+            Some(t!("rclone manque : dans un terminal, tapez « brew install rclone », puis rouvrez Arbora."))
         } else {
             None
         };

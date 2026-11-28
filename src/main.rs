@@ -2,7 +2,7 @@
 //! système (GNOME, KDE, Windows, macOS), prépare la fenêtre puis lance l'interface
 //! (`app::FileManager`). L'organisation du code est décrite dans docs/ARCHITECTURE.md.
 //!
-//! RSE-FS — gestionnaire de fichiers créé par Roberto Segalla (RSE).
+//! Arbora — gestionnaire de fichiers créé par Roberto Segalla (RSE).
 //! Licence GPL-3.0 (fichier LICENSE). SPDX-License-Identifier: GPL-3.0-only
 
 // Sous Windows, pas de fenêtre de console à côté de l'application
@@ -49,9 +49,14 @@ use std::path::PathBuf;
 fn main() -> eframe::Result<()> {
     // « --version » : vérifier quelle version tourne (AppImage, .exe)
     if std::env::args().skip(1).any(|a| a == "--version" || a == "-V") {
-        println!("RSE-FS {} — Roberto Segalla (RSE), GPL-3.0", env!("CARGO_PKG_VERSION"));
+        println!("Arbora {} — Roberto Segalla (RSE), GPL-3.0", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
+    // Anciens noms (« RSE-FS », « Fichiers ») : préférences, favoris, serveurs et
+    // disques SharePoint repris tels quels
+    desktop::migrate_old_name();
+    #[cfg(target_os = "linux")]
+    sharepoint::migrate_autostart();
     // Disques SharePoint sans fenêtre : montage à l'ouverture de session, démontage
     if std::env::args().any(|a| a == "--mount-sharepoint") {
         std::process::exit(sharepoint::mount_auto());
@@ -66,8 +71,6 @@ fn main() -> eframe::Result<()> {
         .find(|a| !a.starts_with("--"))
         .and_then(|a| desktop::uri_to_path(&a));
     let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
-    // Ancien nom « Fichiers » : préférences, favoris et serveurs repris tels quels
-    desktop::migrate_old_name();
     // Préférences lues une fois ici : langue de l'interface, dossier de départ
     let st = settings::Settings::load(&app::settings_path());
     i18n::apply(&st.language);
@@ -110,7 +113,7 @@ fn main() -> eframe::Result<()> {
             // GNOME trouve l'icône du dock. Dans un Flatpak, l'identifiant du paquet.
             .with_app_id(std::env::var("FLATPAK_ID").unwrap_or_else(|_| desktop::APP_ID.to_string()))
             .with_icon(
-                eframe::icon_data::from_png_bytes(include_bytes!("../packaging/icons/rse-fs-256.png"))
+                eframe::icon_data::from_png_bytes(include_bytes!("../packaging/icons/arbora-256.png"))
                     .unwrap_or_default(),
             )
             .with_decorations(!csd)

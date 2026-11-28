@@ -33,7 +33,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: appimage
-          path: RSE-FS-x86_64.AppImage
+          path: Arbora-x86_64.AppImage
 
   windows:
     name: Windows .exe
@@ -47,11 +47,11 @@ jobs:
         run: |
           RUSTFLAGS="-C target-feature=+crt-static" cargo build --release
           mkdir -p dist
-          cp target/release/rse-fs.exe dist/RSE-FS.exe
+          cp target/release/arbora.exe dist/Arbora.exe
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: dist/RSE-FS.exe
+          path: dist/Arbora.exe
 
   release:
     name: Version GitHub
@@ -63,8 +63,8 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          name: RSE-FS ${{ github.ref_name }}
+          name: Arbora ${{ github.ref_name }}
           generate_release_notes: true
           files: |
-            RSE-FS-x86_64.AppImage
-            RSE-FS.exe
+            Arbora-x86_64.AppImage
+            Arbora.exe

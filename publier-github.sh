@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Publie RSE-FS sur GitHub, une seule fois. À lancer dans le dossier du projet :
+# Publie Arbora sur GitHub, une seule fois. À lancer dans le dossier du projet :
 #
-#   ./publier-github.sh            dépôt public « rse-fs »
+#   ./publier-github.sh            dépôt public « arbora »
 #   ./publier-github.sh autre-nom  autre nom de dépôt
 #
 # Le script crée le dépôt sur votre compte, envoie le code, puis l'étiquette de la
@@ -10,7 +10,7 @@
 # minutes) et les met dans Releases.
 set -euo pipefail
 cd "$(dirname "$0")"
-NAME="${1:-rse-fs}"
+NAME="${1:-arbora}"
 VERSION="v$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
 
 if ! command -v gh >/dev/null; then
@@ -34,20 +34,20 @@ fi
 OWNER="$(gh api user -q .login)"
 # Identifiant Flathub : minuscules, « - » remplacé par « _ » (RSE-1967 -> rse_1967)
 OWNER_ID="$(printf '%s' "$OWNER" | tr 'A-Z-' 'a-z_')"
-sed -i -e "s|@OWNER_ID@|$OWNER_ID|g" -e "s|@OWNER@|$OWNER|g" packaging/rse-fs.metainfo.xml
+sed -i -e "s|@OWNER_ID@|$OWNER_ID|g" -e "s|@OWNER@|$OWNER|g" packaging/arbora.metainfo.xml
 
 if [ ! -d .git ]; then
     git init -b main
 fi
 git add -A
-git commit -m "RSE-FS ${VERSION#v} : première publication" || echo "(rien de nouveau à enregistrer)"
+git commit -m "Arbora ${VERSION#v} : première publication" || echo "(rien de nouveau à enregistrer)"
 
 echo "==> Création du dépôt $NAME"
 gh repo create "$NAME" --public --source . --remote origin --push \
     --description "Gestionnaire de fichiers en Rust, rapide, avec aperçu intégré (GPL-3.0)"
 
 echo "==> Étiquette $VERSION : lance la compilation des versions Linux et Windows"
-git tag -a "$VERSION" -m "RSE-FS $VERSION"
+git tag -a "$VERSION" -m "Arbora $VERSION"
 git push origin "$VERSION"
 
 echo

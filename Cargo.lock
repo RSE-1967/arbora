@@ -195,6 +195,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "arbora"
+version = "1.3.0"
+dependencies = [
+ "chrono",
+ "dirs",
+ "eframe",
+ "egui_extras",
+ "hayro",
+ "image",
+ "resvg 0.45.1",
+ "serde_json",
+ "sys-locale",
+ "trash",
+ "winresource",
+ "zbus 5.19.0",
+ "zip",
+]
+
+[[package]]
 name = "arrayref"
 version = "0.3.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3233,25 +3252,6 @@ name = "roxmltree"
 version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c20b6793b5c2fa6553b250154b78d6d0db37e72700ae35fad9387a46f487c97"
-
-[[package]]
-name = "rse-fs"
-version = "1.2.0"
-dependencies = [
- "chrono",
- "dirs",
- "eframe",
- "egui_extras",
- "hayro",
- "image",
- "resvg 0.45.1",
- "serde_json",
- "sys-locale",
- "trash",
- "winresource",
- "zbus 5.19.0",
- "zip",
-]
 
 [[package]]
 name = "rustc-hash"

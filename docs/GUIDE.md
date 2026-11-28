@@ -1,4 +1,4 @@
-# RSE-FS : guide complet
+# Arbora : guide complet
 
 Gestionnaire de fichiers écrit entièrement en Rust, sur le modèle de GNOME Fichiers
 (Nautilus). Il prend l'apparence du système où il tourne (GNOME, KDE, Windows, macOS),
@@ -23,17 +23,20 @@ Sommaire : [Installer](#installer) · [Utiliser](#utiliser) · [Raccourcis](#rac
 
 Dans l'onglet **Releases** du dépôt GitHub, chaque version propose :
 
-- `RSE-FS-x86_64.AppImage` pour Linux : le rendre exécutable
-  (`chmod +x RSE-FS-x86_64.AppImage`), puis le lancer. Il s'ajoute tout seul au menu des
-  applications et au dock (raccourci `~/.local/share/applications/rse-fs.desktop`) ;
-- `RSE-FS.exe` pour Windows 10 et 11 : un seul fichier, rien à installer. Au premier
+- `Arbora-x86_64.AppImage` pour Linux : le rendre exécutable
+  (`chmod +x Arbora-x86_64.AppImage`), puis le lancer. Il s'ajoute tout seul au menu des
+  applications et au dock (raccourci `~/.local/share/applications/arbora.desktop`) ;
+- `Arbora.exe` pour Windows 10 et 11 : un seul fichier, rien à installer. Au premier
   lancement, Windows peut afficher « Windows a protégé votre ordinateur », parce que
   le programme n'est pas signé : cliquer sur « Informations complémentaires », puis
   « Exécuter quand même ».
 
-**Ancien nom.** L'application s'appelait « Fichiers » jusqu'à la version 1.0. Au
-premier lancement de RSE-FS, les préférences, favoris et serveurs enregistrés sont
-repris, et si Fichiers était le gestionnaire par défaut, RSE-FS prend sa place.
+**Anciens noms.** L'application s'appelait « Fichiers » jusqu'à la version 1.0, puis
+« RSE-FS » jusqu'à la version 1.2. Au premier lancement d'Arbora, les préférences,
+favoris, serveurs, disques SharePoint et associations « Ouvrir avec » sont repris.
+L'ancien raccourci est remplacé, l'épingle du dock de GNOME aussi, et si l'ancienne
+version était le gestionnaire par défaut, Arbora prend sa place. L'ancienne AppImage
+(`RSE-FS-x86_64.AppImage`) peut ensuite être supprimée.
 
 Ces fichiers sont compilés par GitHub (voir [Publier sur GitHub](#publier-sur-github)).
 
@@ -47,23 +50,23 @@ installer sur le système de base. Dans le dossier du projet :
 ```
 
 Le script crée un conteneur Fedora, y installe gcc, Rust et les polices Carlito, Caladea
-et Liberation, puis produit `RSE-FS-x86_64.AppImage`. Si vous avez déjà une distrobox
+et Liberation, puis produit `Arbora-x86_64.AppImage`. Si vous avez déjà une distrobox
 avec Rust, entrez-y et lancez directement `./build-appimage.sh`.
 
 La compilation finale prend quelques minutes : le programme entier est optimisé d'un bloc
 (voir [Performances](#performances)). Ensuite :
 
 ```
-chmod +x RSE-FS-x86_64.AppImage
-./RSE-FS-x86_64.AppImage
+chmod +x Arbora-x86_64.AppImage
+./Arbora-x86_64.AppImage
 ```
 
-Au premier lancement, RSE-FS s'ajoute tout seul au menu des applications, avec son
+Au premier lancement, Arbora s'ajoute tout seul au menu des applications, avec son
 icône. Si l'AppImage est déplacée, le raccourci suit au lancement suivant. N'utilisez
 pas en plus Gear Lever ou AppImageLauncher : ils créeraient un second raccourci
-« RSE-FS » avec une icône générique, et le dock pourrait rattacher la fenêtre au
+« Arbora » avec une icône générique, et le dock pourrait rattacher la fenêtre au
 mauvais. Si c'est déjà fait, supprimez leur fichier `.desktop` dans
-`~/.local/share/applications` (pas l'AppImage) et gardez `rse-fs.desktop`.
+`~/.local/share/applications` (pas l'AppImage) et gardez `arbora.desktop`.
 L'AppImage n'a pas besoin de FUSE 2. Le conteneur se supprime avec
 `distrobox rm fichiers-build`.
 
@@ -85,7 +88,7 @@ sudo apt install build-essential libxkbcommon-dev libwayland-dev libgl1-mesa-dev
 
 **Windows, depuis Linux** (distrobox Fedora) : `./build-windows.sh`. Le script
 installe au besoin le compilateur MinGW et la cible Rust pour Windows, puis produit
-`dist/RSE-FS.exe`, avec l'icône de l'application. C'est un seul fichier, sans DLL :
+`dist/Arbora.exe`, avec l'icône de l'application. C'est un seul fichier, sans DLL :
 copiez-le sur le PC Windows et lancez-le. Si Windows affiche un avertissement
 SmartScreen (programme non signé), choisissez « Informations complémentaires », puis
 « Exécuter quand même ».
@@ -334,9 +337,9 @@ Les préférences sont enregistrées dans `~/.config/fichiers/preferences` (Wind
 
 ### Favoris et réseau
 
-**Favoris** : clic droit puis « Ajouter aux favoris ». La liste est propre à RSE-FS
-(`~/.local/share/rse-fs/favoris`), car Nautilus garde les siens dans une base privée.
-Les favoris suivent les renommages et déplacements faits dans RSE-FS.
+**Favoris** : clic droit puis « Ajouter aux favoris ». La liste est propre à Arbora
+(`~/.local/share/arbora/favoris`), car Nautilus garde les siens dans une base privée.
+Les favoris suivent les renommages et déplacements faits dans Arbora.
 
 **Réseau** : la vue Réseau montre les partages connectés, les serveurs enregistrés et
 les ordinateurs du réseau local. « Nouvelle connexion… » ouvre une fenêtre où l'on
@@ -349,7 +352,7 @@ choisit :
 - l'utilisateur, le domaine (SMB) et le mot de passe, ou une connexion anonyme.
 
 L'adresse construite s'affiche en bas de la fenêtre. Le serveur peut être enregistré
-dans la vue Réseau (sans le mot de passe, dans `~/.config/rse-fs/serveurs`), et le
+dans la vue Réseau (sans le mot de passe, dans `~/.config/arbora/serveurs`), et le
 mot de passe gardé dans le trousseau du système (GNOME Keyring, KWallet) s'il est
 disponible. Il est alors utilisé directement à la connexion suivante. Le clic droit sur
 un serveur enregistré propose Se connecter, Modifier la connexion et Retirer de la
@@ -363,7 +366,7 @@ ils s'ouvrent par leur chemin `\\serveur\partage`.
 
 Un site SharePoint de l'école s'ouvre comme un dossier ordinaire, en lecture et en
 écriture : on enregistre directement depuis LibreOffice ou un éditeur, sans passer par
-le navigateur. C'est l'ancienne application « Disques SharePoint », intégrée à RSE-FS
+le navigateur. C'est l'ancienne application « Disques SharePoint », intégrée à Arbora
 (Linux seulement pour l'instant).
 
 Il faut rclone, une seule fois : `brew install rclone` dans un terminal Bluefin.
@@ -374,21 +377,21 @@ Il faut rclone, une seule fois : `brew install rclone` dans un terminal Bluefin.
    site retenu, sous-sites compris.
 3. « Se connecter » : la page Microsoft s'ouvre dans le navigateur, on se connecte
    avec son compte habituel. Si le site a plusieurs bibliothèques de documents,
-   RSE-FS demande laquelle monter.
+   Arbora demande laquelle monter.
 4. Le disque est monté dans `~/SharePoint/<nom>` et s'ouvre.
 
 Les disques apparaissent dans la vue Réseau et dans la barre latérale, montés ou non :
 un clic sur un disque non monté le monte, puis l'ouvre. Clic droit : Démonter,
 Modifier, Monter à l'ouverture de session, Supprimer le disque. Si des fichiers sont
-encore ouverts, le démontage est refusé et RSE-FS propose de le forcer.
+encore ouverts, le démontage est refusé et Arbora propose de le forcer.
 
 Les disques de l'ancienne application sont repris au premier lancement, avec leurs
 connexions. On peut ensuite désinstaller « Disques SharePoint ». Pour monter ou
 démonter sans fenêtre :
 
 ```
-./RSE-FS-x86_64.AppImage --mount-sharepoint     les disques « automatiques »
-./RSE-FS-x86_64.AppImage --unmount-sharepoint   tous les disques
+./Arbora-x86_64.AppImage --mount-sharepoint     les disques « automatiques »
+./Arbora-x86_64.AppImage --unmount-sharepoint   tous les disques
 ```
 
 Les fichiers passent par un cache local (5 Go au plus) et partent sur SharePoint
@@ -400,8 +403,8 @@ Si la page Microsoft affiche « Approbation de l'administrateur requise », l'é
 bloque rclone. Le service informatique peut l'autoriser, ou fournir une application
 Azure dont on saisit l'ID client, le secret et l'ID du tenant dans « Options avancées ».
 
-Réglages : `~/.config/rse-fs/sharepoint`. Connexions : `~/.config/rclone/rclone.conf`.
-Journaux de montage : `~/.cache/rse-fs/sharepoint-<connexion>.log`.
+Réglages : `~/.config/arbora/sharepoint`. Connexions : `~/.config/rclone/rclone.conf`.
+Journaux de montage : `~/.cache/arbora/sharepoint-<connexion>.log`.
 
 ## Raccourcis
 
@@ -439,7 +442,7 @@ Journaux de montage : `~/.cache/rse-fs/sharepoint-<connexion>.log`.
 
 ## Langues
 
-RSE-FS parle français, anglais, allemand et italien. Au démarrage, il prend la langue
+Arbora parle français, anglais, allemand et italien. Au démarrage, il prend la langue
 du système :
 
 - sous Linux, la variable `LANGUAGE` de GNOME (« fr_CH:fr:en »), puis `LC_ALL`,
@@ -454,13 +457,13 @@ s'applique tout de suite, sans redémarrer. Les dates suivent aussi la langue (�
 « Nov 3 », « 3. Nov. », « 3 nov ») ; le format détaillé reste 03.11.2026, sauf en
 anglais (2026-11-03).
 
-Pour tester une langue sans changer de réglage : `LANGUAGE=de ./RSE-FS-x86_64.AppImage`.
+Pour tester une langue sans changer de réglage : `LANGUAGE=de ./Arbora-x86_64.AppImage`.
 
 ## Intégration au système
 
 ### Remplacer Nautilus (Linux)
 
-Menu ⋮ puis « Définir comme gestionnaire de fichiers par défaut ». RSE-FS ouvre alors
+Menu ⋮ puis « Définir comme gestionnaire de fichiers par défaut ». Arbora ouvre alors
 les dossiers demandés par les autres applications et répond à « Afficher dans le
 dossier » des navigateurs (service D-Bus org.freedesktop.FileManager1). Le réglage ne
 concerne que votre compte et ne touche pas au système, ce qui convient à Bluefin.
@@ -471,15 +474,15 @@ la prochaine ouverture de session.
 
 ### Réglages de GNOME suivis
 
-Sous GNOME, RSE-FS lit les réglages de Nautilus avec `gsettings` et les suit en direct.
+Sous GNOME, Arbora lit les réglages de Nautilus avec `gsettings` et les suit en direct.
 Un changement (mode sombre, couleur d'accent, police…) s'applique immédiatement : GNOME
-prévient RSE-FS par `dconf watch`, sans interrogation répétée. Réglages suivis :
+prévient Arbora par `dconf watch`, sans interrogation répétée. Réglages suivis :
 
 - apparence : mode sombre, couleur d'accent, thème d'icônes, police, mise à l'échelle
   du texte, format 12 h ou 24 h ;
 - fenêtre : position et ordre des boutons réduire, agrandir, fermer ;
 - fichiers cachés et dossiers avant les fichiers, communs avec Nautilus : les changer
-  dans RSE-FS les change aussi dans Nautilus ;
+  dans Arbora les change aussi dans Nautilus ;
 - préférences de Nautilus : vue par défaut, tri par défaut, clic simple ou double,
   format de date, taille des icônes, miniatures, nombre d'éléments des dossiers,
   « Supprimer définitivement » ;
@@ -487,7 +490,7 @@ prévient RSE-FS par `dconf watch`, sans interrogation répétée. Réglages sui
 
 La barre latérale montre les signets GTK (`~/.config/gtk-3.0/bookmarks`), les mêmes que
 dans Nautilus. Les miniatures vont dans le cache commun `~/.cache/thumbnails` : celles de
-Nautilus sont réutilisées et celles de RSE-FS servent aussi à Nautilus. La corbeille
+Nautilus sont réutilisées et celles d'Arbora servent aussi à Nautilus. La corbeille
 suit la norme freedesktop, elle est donc partagée avec GNOME Fichiers.
 
 ### L'aperçu rapide
@@ -506,14 +509,14 @@ apparaissent dans la barre latérale. Sous macOS, la corbeille du Finder est uti
 « Ouvrir avec une autre application » affiche sous Windows la liste des programmes que
 Windows propose pour ce type de fichier, plus Bloc-notes, Paint et Edge. « Parcourir… »
 permet de choisir n'importe quel programme (.exe). Si la case « Toujours utiliser dans
-RSE-FS pour ce type de fichier » est cochée, le double-clic sur un fichier de ce type
+Arbora pour ce type de fichier » est cochée, le double-clic sur un fichier de ce type
 lance ce programme, et le menu affiche « Ouvrir avec » suivi de son nom. Choisir
 « Application par défaut de Windows » avec la case cochée annule ce choix.
 
-Le choix vaut dans RSE-FS seulement : depuis Windows 10, aucun programme n'a le droit
+Le choix vaut dans Arbora seulement : depuis Windows 10, aucun programme n'a le droit
 de changer l'application par défaut du système. Pour l'Explorateur, passez par
 « Autres applications de Windows… » (la boîte de Windows) ou les Paramètres de Windows.
-Les choix sont enregistrés dans `%APPDATA%\rse-fs\associations`, un fichier texte
+Les choix sont enregistrés dans `%APPDATA%\arbora\associations`, un fichier texte
 qu'on peut aussi modifier à la main.
 
 ## Apparence
@@ -530,7 +533,7 @@ Le style s'adapte au système détecté au démarrage.
 Sous GNOME, la fenêtre a des coins arrondis et un fin contour, comme les fenêtres GTK.
 Les icônes sont redessinées à la taille exacte de l'écran, donc nettes sur un écran 2×.
 
-Sous Windows 11, RSE-FS reprend les codes de l'Explorateur :
+Sous Windows 11, Arbora reprend les codes de l'Explorateur :
 - dossiers jaunes ;
 - fichiers représentés par une page avec une pastille de couleur et l'extension (bleu
   pour les textes, vert pour les tableurs, rouge pour les PDF…) ;
@@ -579,7 +582,7 @@ L'application est construite pour rester fluide avec de très gros dossiers.
 Pour voir les temps de lecture et les images lentes dans le terminal :
 
 ```
-FICHIERS_DEBUG=1 ./RSE-FS-x86_64.AppImage
+FICHIERS_DEBUG=1 ./Arbora-x86_64.AppImage
 ```
 
 ## Limites
@@ -590,11 +593,11 @@ FICHIERS_DEBUG=1 ./RSE-FS-x86_64.AppImage
 - Aperçus Word et LibreOffice Writer : les zones de texte flottantes, les en-têtes et pieds de page et les
   images EMF/WMF ne sont pas affichés. Excel : les graphiques ne sont pas dessinés et les
   formules montrent la dernière valeur enregistrée dans le fichier.
-- On ne peut pas glisser des fichiers depuis RSE-FS vers une autre application (egui ne
+- On ne peut pas glisser des fichiers depuis Arbora vers une autre application (egui ne
   sait que recevoir). Sous Wayland, un fichier déposé depuis l'extérieur va dans le
   dossier affiché, pas dans le sous-dossier survolé.
 - Pas de « Rétablir » (Ctrl+Maj+Z) après une annulation.
-- « Ouvrir dans une nouvelle fenêtre » lance une deuxième instance de RSE-FS : les
+- « Ouvrir dans une nouvelle fenêtre » lance une deuxième instance d'Arbora : les
   deux fenêtres ne partagent ni le presse-papiers interne ni l'historique d'annulation.
 - La mise à jour automatique voit les fichiers ajoutés, retirés ou renommés, mais pas
   un fichier dont seul le contenu change (taille et date sont mises à jour à la
@@ -611,7 +614,7 @@ FICHIERS_DEBUG=1 ./RSE-FS-x86_64.AppImage
 | `docs/ARCHITECTURE.md` | fonctionnement du code, fils de travail, ajout de fonctions |
 | `build-appimage.sh` | compile et assemble l'AppImage |
 | `bluefin-build.sh` | lance la construction dans un conteneur distrobox |
-| `build-windows.sh` | compile `dist/RSE-FS.exe` pour Windows depuis Linux |
+| `build-windows.sh` | compile `dist/Arbora.exe` pour Windows depuis Linux |
 | `build.rs` | intègre l'icône dans le .exe Windows |
 | `packaging/` | raccourci .desktop, icônes (SVG et PNG de 16 à 512 px), lanceur AppRun |
 | `Cargo.toml` | dépendances et réglages de compilation |
@@ -619,7 +622,7 @@ FICHIERS_DEBUG=1 ./RSE-FS-x86_64.AppImage
 | `publier-github.sh` | première mise en ligne sur GitHub |
 | `preparer-flathub.sh` | prépare la soumission à Flathub, ou un Flatpak de test |
 | `.github/workflows/` | compilation automatique : vérification et versions |
-| `packaging/rse-fs.metainfo.xml` | fiche des logithèques (description, captures, versions) |
+| `packaging/arbora.metainfo.xml` | fiche des logithèques (description, captures, versions) |
 | `packaging/flatpak/` | modèle du manifeste Flatpak |
 | `docs/captures/` | captures d'écran (README, Flathub) |
 | `src/i18n/table.rs` | traductions (anglais, allemand, italien) |
@@ -636,10 +639,10 @@ conteneur. Ensuite, une seule fois, dans le dossier du projet :
 ```
 
 Le script ouvre la connexion à GitHub dans le navigateur, crée le dépôt public
-`rse-fs` sur votre compte, met votre nom GitHub dans la fiche des logithèques, envoie
+`arbora` sur votre compte, met votre nom GitHub dans la fiche des logithèques, envoie
 le code et l'étiquette de la version de `Cargo.toml`. GitHub compile alors l'AppImage
 et le .exe et les place dans **Releases** (onglet **Actions** pour suivre, une dizaine
-de minutes). L'adresse à donner aux gens : `https://github.com/<votre-nom>/rse-fs/releases`.
+de minutes). L'adresse à donner aux gens : `https://github.com/<votre-nom>/arbora/releases`.
 
 Si git ne connaît pas encore votre nom, le script l'indique. Une fois suffit :
 
@@ -691,7 +694,7 @@ git push
 Chaque envoi est vérifié par GitHub (compilation Linux et Windows, tests).
 
 Nouvelle version : augmenter `version` dans `Cargo.toml`, ajouter une ligne
-`<release>` dans `packaging/rse-fs.metainfo.xml`, enregistrer, puis :
+`<release>` dans `packaging/arbora.metainfo.xml`, enregistrer, puis :
 
 ```
 git tag v1.2.0
@@ -701,18 +704,18 @@ git push origin v1.2.0
 ### 4. Flathub (facultatif)
 
 Flathub est la logithèque de Bluefin, Fedora, Ubuntu et des autres distributions :
-RSE-FS apparaîtrait dans « Logiciels », avec les mises à jour automatiques. Après les
+Arbora apparaîtrait dans « Logiciels », avec les mises à jour automatiques. Après les
 étapes 1 et 2 :
 
 ```
 ./preparer-flathub.sh test
 ```
 
-Le script écrit dans `flathub/` le manifeste `io.github.<votre-nom>.RseFs.yml` (nom en minuscules, `-` devenu `_` :
-`io.github.rse_1967.RseFs` pour le compte RSE-1967) et
+Le script écrit dans `flathub/` le manifeste `io.github.<votre-nom>.Arbora.yml` (nom en minuscules, `-` devenu `_` :
+`io.github.rse_1967.Arbora` pour le compte RSE-1967) et
 `cargo-sources.json` (la liste des bibliothèques Rust, car Flathub compile sans
 Internet), puis construit et installe le Flatpak sur votre machine pour l'essayer :
-`flatpak run io.github.<votre-nom>.RseFs`. Il lance aussi le contrôle de Flathub.
+`flatpak run io.github.<votre-nom>.Arbora`. Il lance aussi le contrôle de Flathub.
 
 Pour soumettre : sur https://github.com/flathub/flathub, faire un « fork », créer une
 branche à partir de `new-pr`, y mettre les deux fichiers de `flathub/`, puis ouvrir une
@@ -730,10 +733,10 @@ version la plus complète.
 
 ## Auteur et licence
 
-`./RSE-FS-x86_64.AppImage --version` affiche la version
+`./Arbora-x86_64.AppImage --version` affiche la version
 compilée : pratique pour vérifier qu'on lance bien la dernière.
 
-RSE-FS a été créé par **Roberto Segalla (RSE)**. Son nom figure dans la
+Arbora a été créé par **Roberto Segalla (RSE)**. Son nom figure dans la
 fenêtre « À propos » (menu principal ☰), dans `Cargo.toml` et dans les propriétés du
 programme sous Windows.
 

@@ -5,7 +5,7 @@
 //! L'allemand suit l'usage suisse (« ss » à la place de « ß »).
 //! Les valeurs `{}` se remplissent dans l'ordre ; `{0}`, `{1}`… changent l'ordre.
 //!
-//! RSE-FS — créé par Roberto Segalla (RSE).
+//! Arbora — créé par Roberto Segalla (RSE).
 
 pub const T: &[[&str; 4]] = &[
     ["Impossible d'ouvrir ce dossier.\n{}", "Could not open this folder.\n{}", "Dieser Ordner konnte nicht geöffnet werden.\n{}", "Impossibile aprire questa cartella.\n{}"],
@@ -92,7 +92,7 @@ pub const T: &[[&str; 4]] = &[
     ["« {} » retiré de la liste", "“{}” removed from the list", "„{}“ aus der Liste entfernt", "«{}» rimosso dall'elenco"],
     ["Partage déconnecté", "Share disconnected", "Freigabe getrennt", "Condivisione disconnessa"],
     ["Impossible de déconnecter : {}", "Could not disconnect: {}", "Trennen fehlgeschlagen: {}", "Impossibile disconnettere: {}"],
-    ["RSE-FS ouvre désormais les dossiers par défaut", "RSE-FS now opens folders by default", "RSE-FS öffnet jetzt standardmässig Ordner", "RSE-FS ora apre le cartelle in modo predefinito"],
+    ["Arbora ouvre désormais les dossiers par défaut", "Arbora now opens folders by default", "Arbora öffnet jetzt standardmässig Ordner", "Arbora ora apre le cartelle in modo predefinito"],
     ["Impossible de modifier le réglage : {}", "Could not change the setting: {}", "Einstellung konnte nicht geändert werden: {}", "Impossibile modificare l'impostazione: {}"],
     ["Le gestionnaire de fichiers d'origine est rétabli", "The original file manager is back", "Die ursprüngliche Dateiverwaltung ist wiederhergestellt", "Il gestore di file originale è ripristinato"],
     ["Précédent (Alt+←)", "Back (Alt+←)", "Zurück (Alt+←)", "Indietro (Alt+←)"],
@@ -435,8 +435,8 @@ pub const T: &[[&str; 4]] = &[
     ["Droits", "Permissions", "Berechtigungen", "Permessi"],
     ["Date", "Date", "Datum", "Data"],
     ["À propos", "About", "Info", "Informazioni"],
-    ["À propos de RSE-FS", "About RSE-FS", "Über RSE-FS", "Informazioni su RSE-FS"],
-    ["RSE-FS est un gestionnaire de fichiers écrit en Rust par Roberto Segalla (RSE). Il privilégie la rapidité, la sûreté mémoire et une gestion simple de vos dossiers et arborescences.", "RSE-FS is a file manager written in Rust by Roberto Segalla (RSE). It focuses on speed, memory safety and simple management of your folders and folder trees.", "RSE-FS ist eine in Rust geschriebene Dateiverwaltung von Roberto Segalla (RSE). Sie setzt auf Geschwindigkeit, Speichersicherheit und eine einfache Verwaltung Ihrer Ordner und Verzeichnisbäume.", "RSE-FS è un gestore di file scritto in Rust da Roberto Segalla (RSE). Privilegia la velocità, la sicurezza della memoria e una gestione semplice delle sue cartelle e strutture di cartelle."],
+    ["À propos d'Arbora", "About Arbora", "Über Arbora", "Informazioni su Arbora"],
+    ["Arbora est un gestionnaire de fichiers écrit en Rust par Roberto Segalla (RSE). Il privilégie la rapidité, la sûreté mémoire et une gestion simple de vos dossiers et arborescences.", "Arbora is a file manager written in Rust by Roberto Segalla (RSE). It focuses on speed, memory safety and simple management of your folders and folder trees.", "Arbora ist eine in Rust geschriebene Dateiverwaltung von Roberto Segalla (RSE). Sie setzt auf Geschwindigkeit, Speichersicherheit und eine einfache Verwaltung Ihrer Ordner und Verzeichnisbäume.", "Arbora è un gestore di file scritto in Rust da Roberto Segalla (RSE). Privilegia la velocità, la sicurezza della memoria e una gestione semplice delle sue cartelle e strutture di cartelle."],
     ["Licence open source (GPL-3.0)", "Open source licence (GPL-3.0)", "Open-Source-Lizenz (GPL-3.0)", "Licenza open source (GPL-3.0)"],
     ["Ce logiciel est distribué sous licence GNU General Public License v3.0 (GPL-3.0). Vous êtes libre de l'utiliser, d'étudier son code, de le modifier et de le redistribuer, à condition que toute version modifiée ou dérivée soit également distribuée sous licence GPL-3.0 et accompagnée de son code source.", "This software is distributed under the GNU General Public License v3.0 (GPL-3.0). You are free to use it, study its code, modify it and redistribute it, provided that any modified or derived version is also distributed under the GPL-3.0 and comes with its source code.", "Diese Software wird unter der GNU General Public License v3.0 (GPL-3.0) verbreitet. Sie dürfen sie frei nutzen, ihren Code studieren, sie verändern und weitergeben, sofern jede veränderte oder abgeleitete Version ebenfalls unter der GPL-3.0 und zusammen mit ihrem Quellcode verbreitet wird.", "Questo software è distribuito con licenza GNU General Public License v3.0 (GPL-3.0). È libero di usarlo, studiarne il codice, modificarlo e ridistribuirlo, a condizione che ogni versione modificata o derivata sia anch'essa distribuita con licenza GPL-3.0 e accompagnata dal suo codice sorgente."],
     ["Le logiciel est fourni « en l'état », sans garantie d'aucune sorte, et son auteur décline toute responsabilité en cas de dommage lié à son utilisation. Les bibliothèques tierces conservent leurs propres licences open source.", "The software is provided “as is”, without warranty of any kind, and its author accepts no liability for any damage arising from its use. Third-party libraries keep their own open source licences.", "Die Software wird „wie besehen“ und ohne jegliche Gewährleistung bereitgestellt; ihr Autor lehnt jede Haftung für Schäden ab, die aus ihrer Nutzung entstehen. Bibliotheken von Drittanbietern behalten ihre eigenen Open-Source-Lizenzen.", "Il software è fornito «così com'è», senza garanzie di alcun tipo, e il suo autore declina ogni responsabilità per danni legati al suo utilizzo. Le librerie di terze parti mantengono le proprie licenze open source."],
@@ -502,7 +502,7 @@ pub const T: &[[&str; 4]] = &[
     ["Un document encore ouvert sur ce disque ne pourra plus être enregistré.", "A document still open on this drive can no longer be saved.", "Ein auf diesem Laufwerk noch geöffnetes Dokument kann nicht mehr gespeichert werden.", "Un documento ancora aperto su questa unità non potrà più essere salvato."],
     ["Une page Microsoft s'ouvre dans le navigateur. Connectez-vous avec votre compte habituel, puis revenez ici.", "A Microsoft page opens in your browser. Sign in with your usual account, then come back here.", "Im Browser öffnet sich eine Microsoft-Seite. Melden Sie sich mit Ihrem gewohnten Konto an und kehren Sie dann hierher zurück.", "Nel browser si apre una pagina Microsoft. Acceda con il suo account abituale, poi torni qui."],
     ["par ex. Cours élec", "e.g. Electrical course", "z. B. Kurs Elektro", "ad es. Corso elettrico"],
-    ["rclone manque : dans un terminal, tapez « brew install rclone », puis rouvrez RSE-FS.", "rclone is missing: in a terminal, type “brew install rclone”, then reopen RSE-FS.", "rclone fehlt: Geben Sie in einem Terminal „brew install rclone“ ein und öffnen Sie RSE-FS erneut.", "rclone manca: in un terminale digiti «brew install rclone», poi riapra RSE-FS."],
+    ["rclone manque : dans un terminal, tapez « brew install rclone », puis rouvrez Arbora.", "rclone is missing: in a terminal, type “brew install rclone”, then reopen Arbora.", "rclone fehlt: Geben Sie in einem Terminal „brew install rclone“ ein und öffnen Sie Arbora erneut.", "rclone manca: in un terminale digiti «brew install rclone», poi riapra Arbora."],
     ["« {} » ne sera plus monté à l'ouverture de session", "“{}” will no longer be mounted at login", "„{}“ wird bei der Anmeldung nicht mehr eingehängt", "«{}» non verrà più montata all'accesso"],
     ["« {} » sera monté à l'ouverture de session", "“{}” will be mounted at login", "„{}“ wird bei der Anmeldung eingehängt", "«{}» verrà montata all'accesso"],
     ["Bloc-notes", "Notepad", "Editor", "Blocco note"],
@@ -510,7 +510,7 @@ pub const T: &[[&str; 4]] = &[
     ["Application par défaut de Windows", "Windows default app", "Standard-App von Windows", "App predefinita di Windows"],
     ["Recherche des applications…", "Looking for applications…", "Anwendungen werden gesucht …", "Ricerca delle applicazioni…"],
     ["Autres applications de Windows…", "More Windows apps…", "Weitere Windows-Apps …", "Altre app di Windows…"],
-    ["Toujours utiliser dans RSE-FS pour ce type de fichier", "Always use in RSE-FS for this file type", "In RSE-FS immer für diesen Dateityp verwenden", "Usa sempre in RSE-FS per questo tipo di file"],
+    ["Toujours utiliser dans Arbora pour ce type de fichier", "Always use in Arbora for this file type", "In Arbora immer für diesen Dateityp verwenden", "Usa sempre in Arbora per questo tipo di file"],
     ["Choisir un programme", "Choose a program", "Programm auswählen", "Scegli un programma"],
     ["Les fichiers {} s'ouvriront avec l'application de Windows", "{} files will open with the Windows app", "{}-Dateien werden mit der Windows-App geöffnet", "I file {} si apriranno con l'app di Windows"],
     ["Parcourir…", "Browse…", "Durchsuchen …", "Sfoglia…"],

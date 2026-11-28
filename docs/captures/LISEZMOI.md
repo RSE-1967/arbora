@@ -1,7 +1,7 @@
 # Captures d'écran
 
 Placer ici deux images PNG, utilisées par le README et la fiche Flathub
-(`packaging/rse-fs.metainfo.xml`) :
+(`packaging/arbora.metainfo.xml`) :
 
 - `grille.png` : vue grille avec le panneau d'aperçu ;
 - `colonnes.png` : vue en colonnes.

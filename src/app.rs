@@ -132,7 +132,7 @@ struct OpenDialog {
     chosen: Option<String>,
     always: bool,
     filter: String,
-    /// Windows : associations propres à RSE-FS (voir winassoc)
+    /// Windows : associations propres à Arbora (voir winassoc)
     win: bool,
     /// Windows : applications lues dans le registre, en arrière-plan
     loading: Option<mpsc::Receiver<(Vec<winassoc::WinApp>, Vec<winassoc::WinApp>)>>,
@@ -177,7 +177,7 @@ struct CompressDialog {
 /// Créateur de l'application (fenêtre « À propos », métadonnées)
 pub const AUTHOR: &str = "Roberto Segalla (RSE)";
 /// Nom de l'application (titre, « À propos », barre de titre)
-pub const APP_NAME: &str = "RSE-FS";
+pub const APP_NAME: &str = "Arbora";
 
 struct BgTask {
     label: String,
@@ -282,7 +282,7 @@ enum Action {
     EmptyTrash,
     TrashSettings,
     OpenPreferences,
-    /// Fenêtre « À propos de RSE-FS »
+    /// Fenêtre « À propos d'Arbora »
     About,
     /// Extraire une archive : dans le dossier choisi, ou à côté de l'archive
     Extract(PathBuf, archive::Into_, Option<PathBuf>),
@@ -505,7 +505,7 @@ pub struct FileManager {
     mounting: Option<String>,
     cred_dialog: Option<CredDialog>,
     server_addr: String,
-    /// Serveurs enregistrés (~/.config/rse-fs/serveurs), sans mot de passe
+    /// Serveurs enregistrés (~/.config/arbora/serveurs), sans mot de passe
     servers: Vec<network::Server>,
     /// Fenêtre « Se connecter à un serveur »
     connect: Option<ConnectDialog>,
@@ -604,7 +604,7 @@ pub struct FileManager {
     /// Renommage d'un signet : chemin, nouveau nom, focus à donner
     bm_rename: Option<(PathBuf, String, bool)>,
     confirm_empty: bool,
-    /// Préférences (fichier ~/.config/rse-fs/preferences)
+    /// Préférences (fichier ~/.config/arbora/preferences)
     settings: Settings,
     /// Fenêtre Préférences ouverte, avec la liste des terminaux installés
     prefs_win: Option<PrefsWin>,
@@ -1114,7 +1114,7 @@ impl FileManager {
     /// Applications pour le fichier sélectionné, cherchées en arrière-plan
     #[cfg_attr(target_os = "windows", allow(unreachable_code))]
     fn request_open_info(&mut self, target: PathBuf) {
-        // Windows : seule l'application choisie dans RSE-FS est connue (pour le menu)
+        // Windows : seule l'application choisie dans Arbora est connue (pour le menu)
         #[cfg(target_os = "windows")]
         {
             self.open_info = winassoc::get(&target).map(|a| {
@@ -1190,10 +1190,10 @@ impl FileManager {
         }
     }
 
-    /// Windows : boîte « Ouvrir avec » de RSE-FS. La boîte de Windows
+    /// Windows : boîte « Ouvrir avec » d'Arbora. La boîte de Windows
     /// (OpenAs_RunDLL) ne retient pas le choix quand un autre programme l'ouvre, et
     /// Windows interdit de changer son application par défaut : le choix « Toujours »
-    /// est donc gardé par RSE-FS (winassoc).
+    /// est donc gardé par Arbora (winassoc).
     #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     fn open_with_dialog_win(&mut self, p: PathBuf) {
         let files = if p == self.current { vec![p.clone()] } else { self.targets(&p) };
@@ -1226,7 +1226,7 @@ impl FileManager {
         });
     }
 
-    /// Ouvre un fichier avec son application : celle choisie dans RSE-FS (Windows),
+    /// Ouvre un fichier avec son application : celle choisie dans Arbora (Windows),
     /// sinon celle du système
     fn open_file(&mut self, p: &Path) {
         #[cfg(target_os = "windows")]
@@ -1380,7 +1380,7 @@ impl FileManager {
                 ui.add_space(6.0);
                 if d.files.len() == 1 && !d.files[0].is_dir() && !(d.win && d.mime.is_empty()) {
                     let label = if d.win {
-                        t!("Toujours utiliser dans RSE-FS pour ce type de fichier")
+                        t!("Toujours utiliser dans Arbora pour ce type de fichier")
                     } else {
                         t!("Toujours utiliser pour ce type de fichier")
                     };
@@ -2723,7 +2723,7 @@ impl FileManager {
             Action::MakeDefault => match desktop::install_as_default() {
                 Ok(()) => {
                     self.is_default = true;
-                    self.info(t!("RSE-FS ouvre désormais les dossiers par défaut"));
+                    self.info(t!("Arbora ouvre désormais les dossiers par défaut"));
                 }
                 Err(e) => self.error(tf!("Impossible de modifier le réglage : {}", e)),
             },
@@ -3731,7 +3731,7 @@ impl FileManager {
         }
     }
 
-    /// Taille des icônes de la grille : celle choisie dans RSE-FS, sinon celle de
+    /// Taille des icônes de la grille : celle choisie dans Arbora, sinon celle de
     /// GNOME (réglage « default-zoom-level » de Nautilus)
     fn grid_icon_px(&self) -> f32 {
         if self.settings.grid_icon > 0 {
@@ -4594,7 +4594,7 @@ fn servers_path() -> PathBuf {
     settings_path().with_file_name("serveurs")
 }
 
-/// ~/.config/rse-fs/preferences (Linux), %APPDATA%\rse-fs\preferences (Windows)
+/// ~/.config/arbora/preferences (Linux), %APPDATA%\arbora\preferences (Windows)
 pub fn settings_path() -> PathBuf {
     dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join(desktop::APP_DIR).join("preferences")
 }
@@ -5114,7 +5114,7 @@ impl FileManager {
             self.show_hidden = g.show_hidden;
             reload = true;
         }
-        // Tri par défaut de Nautilus, sauf si un tri a été choisi dans RSE-FS
+        // Tri par défaut de Nautilus, sauf si un tri a été choisi dans Arbora
         let own_sort = SortChain::parse(&self.settings.sort).is_some();
         if !own_sort && (first || old.sort != g.sort || old.sort_reverse != g.sort_reverse) {
             let by = match g.sort.as_str() {
@@ -5161,7 +5161,7 @@ impl FileManager {
         }
         let mut open = true;
         let mut close = false;
-        egui::Window::new(t!("À propos de RSE-FS"))
+        egui::Window::new(t!("À propos d'Arbora"))
             .id(egui::Id::new("a_propos"))
             .collapsible(false)
             .resizable(false)
@@ -5173,7 +5173,7 @@ impl FileManager {
                 ui.vertical_centered(|ui| {
                     ui.add_space(6.0);
                     ui.add(
-                        egui::Image::from_bytes("bytes://rse-fs-256.png", include_bytes!("../packaging/icons/rse-fs-256.png"))
+                        egui::Image::from_bytes("bytes://arbora-256.png", include_bytes!("../packaging/icons/arbora-256.png"))
                             .fit_to_exact_size(Vec2::splat(80.0)),
                     );
                     ui.add_space(4.0);
@@ -5182,7 +5182,7 @@ impl FileManager {
                     ui.label(RichText::new(format!("© 2026 {AUTHOR}")).color(weak));
                 });
                 ui.add_space(10.0);
-                ui.label(t!("RSE-FS est un gestionnaire de fichiers écrit en Rust par Roberto Segalla (RSE). Il privilégie la rapidité, la sûreté mémoire et une gestion simple de vos dossiers et arborescences."));
+                ui.label(t!("Arbora est un gestionnaire de fichiers écrit en Rust par Roberto Segalla (RSE). Il privilégie la rapidité, la sûreté mémoire et une gestion simple de vos dossiers et arborescences."));
                 ui.add_space(10.0);
                 ui.label(RichText::new(t!("Licence open source (GPL-3.0)")).strong());
                 ui.add_space(2.0);
@@ -5321,7 +5321,7 @@ impl FileManager {
                         ui.label(t!("Vue par défaut"));
                         ui.horizontal(|ui| {
                             // Grille et liste sont communes avec Nautilus ; les colonnes
-                            // sont propres à RSE-FS (Nautilus n'en a pas)
+                            // sont propres à Arbora (Nautilus n'en a pas)
                             let mut v = default_view(&w.settings, sh.grid_view);
                             ui.radio_value(&mut v, ViewMode::Grid, t!("Grille"));
                             ui.radio_value(&mut v, ViewMode::List, t!("Liste"));
@@ -5389,7 +5389,7 @@ impl FileManager {
             w.shared = Shared::from_settings(&Settings::default());
         }
 
-        // Réglages propres à RSE-FS
+        // Réglages propres à Arbora
         if w.settings != before {
             if w.settings.columns_view != before.columns_view {
                 self.set_view(default_view(&w.settings, w.shared.grid_view));
@@ -6561,7 +6561,7 @@ fn sort_list(v: &mut [Entry], chain: &SortChain, dirs_first: bool) {
     });
 }
 
-/// Vue au démarrage : colonnes si choisies dans RSE-FS, sinon grille ou liste
+/// Vue au démarrage : colonnes si choisies dans Arbora, sinon grille ou liste
 /// (réglage commun avec Nautilus)
 fn default_view(s: &Settings, grid: bool) -> ViewMode {
     if s.columns_view {
@@ -6870,7 +6870,7 @@ fn terminal_id(t: &apps::Terminal) -> String {
     apps::terminal_ids().into_iter().find(|(_, name)| *name == t.name).map(|(id, _)| id.to_string()).unwrap_or_default()
 }
 
-/// Lance une autre fenêtre de RSE-FS sur `dir`. Dans une AppImage, on relance
+/// Lance une autre fenêtre d'Arbora sur `dir`. Dans une AppImage, on relance
 /// le fichier .AppImage lui-même : le programme monté disparaît avec la première fenêtre.
 fn spawn_window(dir: &Path) -> std::io::Result<()> {
     let exe = std::env::var_os("APPIMAGE").map(PathBuf::from).map_or_else(std::env::current_exe, Ok)?;

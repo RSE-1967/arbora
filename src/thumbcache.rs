@@ -174,7 +174,7 @@ pub fn png_add_text(png: &[u8], entries: &[(&str, &str)]) -> Option<Vec<u8>> {
 pub fn store(path: &Path, mtime: u64, png: &[u8], size_dir: &str) -> Option<PathBuf> {
     let uri = file_uri(path);
     let mtime_s = mtime.to_string();
-    let data = png_add_text(png, &[("Thumb::URI", &uri), ("Thumb::MTime", &mtime_s), ("Software", "RSE-FS")])?;
+    let data = png_add_text(png, &[("Thumb::URI", &uri), ("Thumb::MTime", &mtime_s), ("Software", "Arbora")])?;
     let dir = cache_dir()?.join(size_dir);
     fs::create_dir_all(&dir).ok()?;
     let name = format!("{}.png", md5_hex(uri.as_bytes()));

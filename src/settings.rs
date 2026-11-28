@@ -1,13 +1,13 @@
-//! Préférences de RSE-FS, réglées dans la fenêtre Préférences (menu ☰ ou Ctrl+,).
+//! Préférences d'Arbora, réglées dans la fenêtre Préférences (menu ☰ ou Ctrl+,).
 //!
 //! Elles sont enregistrées dans un fichier texte simple, une préférence par ligne :
-//! `~/.config/rse-fs/preferences` sous Linux, `%APPDATA%\rse-fs\preferences`
+//! `~/.config/arbora/preferences` sous Linux, `%APPDATA%\arbora\preferences`
 //! sous Windows. Le fichier peut être modifié à la main ; une ligne inconnue ou mal
 //! écrite est ignorée.
 //!
 //! Sous GNOME, les réglages communs avec Nautilus (vue, tri, clic, miniatures…) restent
 //! ceux de GNOME : la fenêtre Préférences les modifie pour les deux applications. Ce
-//! fichier sert alors seulement aux réglages propres à RSE-FS (terminal, démarrage,
+//! fichier sert alors seulement aux réglages propres à Arbora (terminal, démarrage,
 //! molette…). Sur les autres systèmes, il garde tout.
 
 use std::path::{Path, PathBuf};
@@ -22,7 +22,7 @@ pub enum Thumbs {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
-    // --- Propres à RSE-FS ---
+    // --- Propres à Arbora ---
     /// Langue de l'interface : "" langue du système, ou « fr », « en », « de », « it »
     pub language: String,
     /// Terminal : "" automatique, identifiant connu (« ghostty »), ou « custom »
@@ -187,7 +187,7 @@ impl Settings {
         let last = self.last_folder.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
         let tabs = self.tabs.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\t");
         format!(
-            "# Préférences de RSE-FS (modifiables aussi dans Préférences, Ctrl+,)\n\
+            "# Préférences d'Arbora (modifiables aussi dans Préférences, Ctrl+,)\n\
              langue = {}\n\
              terminal = {}\n\
              commande_terminal = {}\n\

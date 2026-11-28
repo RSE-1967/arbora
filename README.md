@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/banniere.png" alt="RSE-FS, a fast file manager written in Rust" width="820">
+  <img src="docs/images/banniere.png" alt="Arbora, a fast file manager written in Rust" width="820">
 </p>
 
 <p align="center">
@@ -7,27 +7,27 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/RSE-1967/rse-fs/releases/latest"><img src="https://img.shields.io/github/v/release/RSE-1967/rse-fs?label=version" alt="Latest version"></a>
-  <a href="https://github.com/RSE-1967/rse-fs/actions/workflows/ci.yml"><img src="https://github.com/RSE-1967/rse-fs/actions/workflows/ci.yml/badge.svg" alt="Build status"></a>
-  <a href="https://github.com/RSE-1967/rse-fs/releases"><img src="https://img.shields.io/github/downloads/RSE-1967/rse-fs/total?label=downloads" alt="Downloads"></a>
+  <a href="https://github.com/RSE-1967/arbora/releases/latest"><img src="https://img.shields.io/github/v/release/RSE-1967/arbora?label=version" alt="Latest version"></a>
+  <a href="https://github.com/RSE-1967/arbora/actions/workflows/ci.yml"><img src="https://github.com/RSE-1967/arbora/actions/workflows/ci.yml/badge.svg" alt="Build status"></a>
+  <a href="https://github.com/RSE-1967/arbora/releases"><img src="https://img.shields.io/github/downloads/RSE-1967/arbora/total?label=downloads" alt="Downloads"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License GPL-3.0"></a>
   <img src="https://img.shields.io/badge/made%20with-Rust-dea584?logo=rust" alt="Made with Rust">
 </p>
 
-RSE-FS opens your folders instantly and shows what is inside your files before you open
+Arbora opens your folders instantly and shows what is inside your files before you open
 them: Word, Excel and LibreOffice documents, PDF and images, even old `.doc` and `.xls`
 files, without launching an office suite. It looks like GNOME Files on Linux and follows
-Windows 11 conventions on Windows.
+Windows 11 conventions on Windows. Formerly known as RSE-FS.
 
 ## Download
 
 <p align="center">
-  <a href="https://github.com/RSE-1967/rse-fs/releases/latest/download/RSE-FS-x86_64.AppImage"><img src="https://img.shields.io/badge/Linux-AppImage-2a7ae2?style=for-the-badge&logo=linux&logoColor=white" alt="Download for Linux"></a>
+  <a href="https://github.com/RSE-1967/arbora/releases/latest/download/Arbora-x86_64.AppImage"><img src="https://img.shields.io/badge/Linux-AppImage-2a7ae2?style=for-the-badge&logo=linux&logoColor=white" alt="Download for Linux"></a>
   &nbsp;
-  <a href="https://github.com/RSE-1967/rse-fs/releases/latest/download/RSE-FS.exe"><img src="https://img.shields.io/badge/Windows-.exe-0078d4?style=for-the-badge&logo=windows11&logoColor=white" alt="Download for Windows"></a>
+  <a href="https://github.com/RSE-1967/arbora/releases/latest/download/Arbora.exe"><img src="https://img.shields.io/badge/Windows-.exe-0078d4?style=for-the-badge&logo=windows11&logoColor=white" alt="Download for Windows"></a>
 </p>
 
-- **Linux**: one file, any distribution. Make it executable (`chmod +x RSE-FS-x86_64.AppImage`)
+- **Linux**: one file, any distribution. Make it executable (`chmod +x Arbora-x86_64.AppImage`)
   and run it. It adds itself to the applications menu; no AppImage integration tool needed.
 - **Windows 10 and 11**: one file, nothing to install. The program is not signed yet, so
   Windows may show "Windows protected your PC": click "More info", then "Run anyway".
@@ -60,9 +60,9 @@ Windows 11 conventions on Windows.
 You need Rust 1.80 or newer ([rustup.rs](https://rustup.rs)).
 
 ```sh
-git clone https://github.com/RSE-1967/rse-fs.git
-cd rse-fs
-cargo build --release      # the program: target/release/rse-fs
+git clone https://github.com/RSE-1967/arbora.git
+cd arbora
+cargo build --release      # the program: target/release/arbora
 ./build-appimage.sh        # or a Linux AppImage
 ./build-windows.sh         # or a Windows .exe, built from Linux
 ```
@@ -75,17 +75,17 @@ Nautilus: [docs/GUIDE.md](docs/GUIDE.md). How the code is organised:
 
 I teach at a vocational school in French-speaking Switzerland. I wanted a file manager
 that shows the old Word and Excel files my colleagues send me without opening an office
-suite, and that starts instantly. RSE-FS was written with the help of an AI assistant
+suite, and that starts instantly. Arbora was written with the help of an AI assistant
 (Claude). I designed it, tested it daily and decided every feature.
 
 ## Feedback
 
-Bug reports and ideas are welcome in [Issues](https://github.com/RSE-1967/rse-fs/issues).
-A screenshot and the version (`./RSE-FS-x86_64.AppImage --version`) help a lot.
+Bug reports and ideas are welcome in [Issues](https://github.com/RSE-1967/arbora/issues).
+A screenshot and the version (`./Arbora-x86_64.AppImage --version`) help a lot.
 
 ## License
 
-© 2026 Roberto Segalla (RSE). RSE-FS is free software under the
+© 2026 Roberto Segalla (RSE). Arbora is free software under the
 [GNU General Public License v3.0](LICENSE): you may use, study, modify and share it, as long
 as modified versions stay under the GPL-3.0 with their source code. It comes with no
 warranty. Third-party libraries keep their own open source licenses.

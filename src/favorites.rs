@@ -1,7 +1,7 @@
 //! Favoris (fichiers et dossiers étoilés).
 //! Nautilus garde les siens dans une base privée que ses développeurs demandent de ne pas
-//! modifier ; RSE-FS tient donc sa propre liste, un chemin par ligne, dans
-//! ~/.local/share/rse-fs/favoris (ou l'équivalent sous Windows et macOS).
+//! modifier ; Arbora tient donc sa propre liste, un chemin par ligne, dans
+//! ~/.local/share/arbora/favoris (ou l'équivalent sous Windows et macOS).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -26,7 +26,7 @@ pub fn parse(text: &str) -> Vec<PathBuf> {
 }
 
 pub fn serialize(list: &[PathBuf]) -> String {
-    let mut s = String::from("# Favoris de RSE-FS, un chemin par ligne\n");
+    let mut s = String::from("# Favoris d'Arbora, un chemin par ligne\n");
     for p in list {
         s.push_str(&p.to_string_lossy());
         s.push('\n');

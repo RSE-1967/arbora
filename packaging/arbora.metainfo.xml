@@ -1,28 +1,28 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Fiche AppStream de RSE-FS : texte affiché par les logithèques (GNOME Logiciels,
-  Discover, Flathub). @OWNER@ (nom GitHub) et @OWNER_ID@ (le même en minuscules, « - » devenu « _ »)
+  Fiche AppStream d'Arbora : texte affiché par les logithèques (GNOME Logiciels,
+  Discover, Flathub). RSE-1967 (nom GitHub) et rse_1967 (le même en minuscules, « - » devenu « _ »)
   sont remplacés par publier-github.sh ;
-  preparer-flathub.sh en tire la version Flathub (identifiant io.github.<nom>.RseFs).
-  RSE-FS — créé par Roberto Segalla (RSE).
+  preparer-flathub.sh en tire la version Flathub (identifiant io.github.<nom>.Arbora).
+  Arbora — créé par Roberto Segalla (RSE).
 -->
 <component type="desktop-application">
-  <id>rse-fs</id>
+  <id>arbora</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-only</project_license>
-  <name>RSE-FS</name>
+  <name>Arbora</name>
   <summary>Fast file manager with built-in preview</summary>
   <summary xml:lang="fr">Gestionnaire de fichiers rapide avec aperçu intégré</summary>
   <summary xml:lang="de">Schnelle Dateiverwaltung mit integrierter Vorschau</summary>
   <summary xml:lang="it">Gestore di file veloce con anteprima integrata</summary>
-  <developer id="io.github.@OWNER_ID@">
+  <developer id="io.github.rse_1967">
     <name>Roberto Segalla (RSE)</name>
   </developer>
   <description>
-    <p>RSE-FS is a file manager written in Rust. It favours speed, memory safety and simple management of your folders.</p>
-    <p xml:lang="fr">RSE-FS est un gestionnaire de fichiers écrit en Rust. Il privilégie la rapidité, la sûreté mémoire et une gestion simple de vos dossiers.</p>
-    <p xml:lang="de">RSE-FS ist eine in Rust geschriebene Dateiverwaltung. Sie setzt auf Geschwindigkeit, Speichersicherheit und eine einfache Verwaltung Ihrer Ordner.</p>
-    <p xml:lang="it">RSE-FS è un gestore di file scritto in Rust. Privilegia la velocità, la sicurezza della memoria e una gestione semplice delle cartelle.</p>
+    <p>Arbora is a file manager written in Rust. It favours speed, memory safety and simple management of your folders.</p>
+    <p xml:lang="fr">Arbora est un gestionnaire de fichiers écrit en Rust. Il privilégie la rapidité, la sûreté mémoire et une gestion simple de vos dossiers.</p>
+    <p xml:lang="de">Arbora ist eine in Rust geschriebene Dateiverwaltung. Sie setzt auf Geschwindigkeit, Speichersicherheit und eine einfache Verwaltung Ihrer Ordner.</p>
+    <p xml:lang="it">Arbora è un gestore di file scritto in Rust. Privilegia la velocità, la sicurezza della memoria e una gestione semplice delle cartelle.</p>
     <ul>
       <li>List, grid and column views, with adjustable icon size</li>
       <li>Instant preview of images, PDF, Word, Excel and LibreOffice documents, including old .doc and .xls files</li>
@@ -52,21 +52,21 @@
       <li>Segue le impostazioni di GNOME e l'aspetto del sistema; italiano, inglese, francese e tedesco</li>
     </ul>
   </description>
-  <launchable type="desktop-id">rse-fs.desktop</launchable>
+  <launchable type="desktop-id">arbora.desktop</launchable>
   <provides>
-    <binary>rse-fs</binary>
+    <binary>arbora</binary>
   </provides>
-  <url type="homepage">https://github.com/@OWNER@/rse-fs</url>
-  <url type="bugtracker">https://github.com/@OWNER@/rse-fs/issues</url>
-  <url type="vcs-browser">https://github.com/@OWNER@/rse-fs</url>
+  <url type="homepage">https://github.com/RSE-1967/arbora</url>
+  <url type="bugtracker">https://github.com/RSE-1967/arbora/issues</url>
+  <url type="vcs-browser">https://github.com/RSE-1967/arbora</url>
   <screenshots>
     <screenshot type="default">
       <caption>Grid view with preview</caption>
-      <image>https://raw.githubusercontent.com/@OWNER@/rse-fs/main/docs/captures/grille.png</image>
+      <image>https://raw.githubusercontent.com/RSE-1967/arbora/main/docs/captures/grille.png</image>
     </screenshot>
     <screenshot>
       <caption>Column view</caption>
-      <image>https://raw.githubusercontent.com/@OWNER@/rse-fs/main/docs/captures/colonnes.png</image>
+      <image>https://raw.githubusercontent.com/RSE-1967/arbora/main/docs/captures/colonnes.png</image>
     </screenshot>
   </screenshots>
   <categories>
@@ -95,6 +95,11 @@
     <display_length compare="ge">720</display_length>
   </requires>
   <releases>
+    <release version="1.3.0" date="2026-11-28">
+      <description>
+        <p>New name: Arbora. Settings, bookmarks and SharePoint drives from RSE-FS are kept.</p>
+      </description>
+    </release>
     <release version="1.2.0" date="2026-11-28">
       <description>
         <p>SharePoint drives (Linux), lighter GNOME-style header bar, sharper quick look on scaled screens, remembered “Open With” choices on Windows.</p>

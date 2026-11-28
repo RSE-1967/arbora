@@ -1,19 +1,21 @@
-# Architecture de RSE-FS
+# Architecture d'Arbora
 
 Ce document s'adresse à qui veut lire, corriger ou compléter le code. L'utilisation de
 l'application est décrite dans le [guide complet](GUIDE.md).
 
-RSE-FS a été créé par Roberto Segalla (RSE), sous licence GPL-3.0
+Arbora a été créé par Roberto Segalla (RSE), sous licence GPL-3.0
 (`LICENSE`). Les constantes `app::AUTHOR` et `app::APP_NAME`, et les champs `authors` et
 `license` de `Cargo.toml` portent ces informations ; la fenêtre « À propos »
 (`about_ui`) les affiche avec le résumé de la licence.
 
-Identifiants (`desktop.rs`) : `APP_ID` = `rse-fs` (raccourci `rse-fs.desktop`, icône,
+Identifiants (`desktop.rs`) : `APP_ID` = `arbora` (raccourci `arbora.desktop`, icône,
 identifiant de fenêtre Wayland, que GNOME relie au raccourci pour l'icône du dock),
-`APP_DIR` = `rse-fs` (`~/.config/rse-fs`, `~/.local/share/rse-fs`). Dans un Flatpak,
+`APP_DIR` = `arbora` (`~/.config/arbora`, `~/.local/share/arbora`). Dans un Flatpak,
 l'identifiant de fenêtre est `FLATPAK_ID` et le raccourci n'est pas écrit par
-l'application. L'ancien nom « fichiers » est repris une fois : `migrate_old_name`
-renomme les dossiers de préférences et de données, `ensure_desktop_entry` retire
+l'application. Les anciens noms (`OLD_IDS` : « rse-fs », puis « fichiers ») sont
+repris une fois : `migrate_old_name`
+renomme les dossiers de préférences, de données et `~/.local/lib` (rclone),
+`ensure_desktop_entry` retire
 l'ancien raccourci et transfère le réglage « gestionnaire par défaut » ;
 `migrate_dock_favorite` remplace l'ancien raccourci épinglé au dock de GNOME. Le
 raccourci est écrit avant l'ouverture de la fenêtre (`main.rs`) : GNOME relie la
@@ -21,8 +23,8 @@ fenêtre à son raccourci, donc à son icône, au moment où elle apparaît. L'a
 du trousseau reste `fichiers`, pour retrouver les mots de passe déjà enregistrés.
 
 Publication : `.github/workflows/` (vérification à chaque envoi, AppImage et .exe à
-chaque étiquette `v*`), `packaging/rse-fs.metainfo.xml` (fiche AppStream),
-`packaging/flatpak/rse-fs.yml.in` et `preparer-flathub.sh` (Flathub).
+chaque étiquette `v*`), `packaging/arbora.metainfo.xml` (fiche AppStream),
+`packaging/flatpak/arbora.yml.in` et `preparer-flathub.sh` (Flathub).
 
 Sommaire : [Vue d'ensemble](#vue-densemble) · [Une image, pas à pas](#une-image-pas-à-pas) ·
 [Fils de travail](#fils-de-travail) · [Modules](#modules) · [Performances](#performances) ·
@@ -30,7 +32,7 @@ Sommaire : [Vue d'ensemble](#vue-densemble) · [Une image, pas à pas](#une-imag
 
 ## Vue d'ensemble
 
-RSE-FS est un seul programme Rust, sans bibliothèque C à part celles de la fenêtre
+Arbora est un seul programme Rust, sans bibliothèque C à part celles de la fenêtre
 (OpenGL, Wayland ou X11 sous Linux). L'interface est dessinée avec egui 0.29, en mode
 « immédiat » : à chaque image, tout l'écran est redécrit à partir de l'état du programme.
 Il n'y a pas de widgets qui vivent d'une image à l'autre comme dans GTK.
@@ -132,7 +134,7 @@ bouton Annuler lève un drapeau atomique que la copie vérifie à chaque mégaoc
 | `desktop.rs` | détection du système, thèmes d'icônes, intégration par défaut | oui |
 | `gnome.rs` | réglages GNOME et Nautilus, signets, fichiers récents, dates | oui |
 | `apps.rs` | applications installées, associations de types, terminal | oui |
-| `winassoc.rs` | « Ouvrir avec » sous Windows : registre, associations propres à RSE-FS | oui |
+| `winassoc.rs` | « Ouvrir avec » sous Windows : registre, associations propres à Arbora | oui |
 | `favorites.rs` | favoris | oui |
 | `network.rs` | partages réseau avec `gio` | oui |
 | `sharepoint.rs` | disques SharePoint : réglages, rclone (connexion, montage FUSE) | oui |
@@ -294,7 +296,7 @@ est ramenée à l'écran.
 
 Windows 10 et 11 protègent l'application par défaut par une empreinte que seul
 l'Explorateur sait calculer : un autre programme ne peut pas la changer, et la boîte
-`OpenAs_RunDLL` qu'il ouvre ne retient pas le choix. RSE-FS garde donc ses propres
+`OpenAs_RunDLL` qu'il ouvre ne retient pas le choix. Arbora garde donc ses propres
 associations (`winassoc.rs`, fichier `associations` à côté des préférences, une ligne
 « .ext = nom | commande »).
 
@@ -325,8 +327,8 @@ Dans l'interface (`app/sharepoint_ui.rs`), montage et démontage tournent dans d
 reviennent par `sp_rx` (`SpDone`). Un disque non monté est un élément `sharepoint://nom`
 dans la vue Réseau ; dans la barre latérale, c'est son dossier : `navigate` et `open`
 reconnaissent les deux (`sp_target`) et montent avant d'ouvrir. Le montage à l'ouverture
-de session est un raccourci `~/.config/autostart/rse-fs-sharepoint.desktop` qui lance
-`rse-fs --mount-sharepoint`, tenu à jour à chaque enregistrement. Linux seulement
+de session est un raccourci `~/.config/autostart/arbora-sharepoint.desktop` qui lance
+`arbora --mount-sharepoint`, tenu à jour à chaque enregistrement. Linux seulement
 (`sharepoint::supported`).
 
 ### Vue en colonnes

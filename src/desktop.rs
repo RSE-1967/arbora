@@ -454,23 +454,25 @@ pub fn set_mime_default(content: &str, mime: &str, desktop_id: &str) -> String {
 }
 
 /// Identifiant de l'application : nom du raccourci .desktop, de l'icône et de la fenêtre
-pub const APP_ID: &str = "rse-fs";
-pub const DESKTOP_ID: &str = "rse-fs.desktop";
-/// Dossier des préférences et des données (~/.config/rse-fs, ~/.local/share/rse-fs)
-pub const APP_DIR: &str = "rse-fs";
-/// Nom de l'application avant RSE-FS
-const OLD_ID: &str = "fichiers";
-pub const ICON_SVG: &str = include_str!("../packaging/rse-fs.svg");
+pub const APP_ID: &str = "arbora";
+pub const DESKTOP_ID: &str = "arbora.desktop";
+/// Dossier des préférences et des données (~/.config/arbora, ~/.local/share/arbora)
+pub const APP_DIR: &str = "arbora";
+/// Anciens noms de l'application, du plus récent au plus ancien : « RSE-FS »,
+/// puis « Fichiers ». Raccourcis, icônes, épingle du dock et dossiers de réglages
+/// sont repris sous le nouveau nom.
+const OLD_IDS: &[&str] = &["rse-fs", "fichiers"];
+pub const ICON_SVG: &str = include_str!("../packaging/arbora.svg");
 
 /// Icône en PNG à plusieurs tailles, intégrée au programme
 pub const ICON_PNGS: [(u32, &[u8]); 7] = [
-    (16, include_bytes!("../packaging/icons/rse-fs-16.png")),
-    (32, include_bytes!("../packaging/icons/rse-fs-32.png")),
-    (48, include_bytes!("../packaging/icons/rse-fs-48.png")),
-    (64, include_bytes!("../packaging/icons/rse-fs-64.png")),
-    (128, include_bytes!("../packaging/icons/rse-fs-128.png")),
-    (256, include_bytes!("../packaging/icons/rse-fs-256.png")),
-    (512, include_bytes!("../packaging/icons/rse-fs-512.png")),
+    (16, include_bytes!("../packaging/icons/arbora-16.png")),
+    (32, include_bytes!("../packaging/icons/arbora-32.png")),
+    (48, include_bytes!("../packaging/icons/arbora-48.png")),
+    (64, include_bytes!("../packaging/icons/arbora-64.png")),
+    (128, include_bytes!("../packaging/icons/arbora-128.png")),
+    (256, include_bytes!("../packaging/icons/arbora-256.png")),
+    (512, include_bytes!("../packaging/icons/arbora-512.png")),
 ];
 
 /// Installe l'icône dans le thème hicolor de l'utilisateur.
@@ -479,12 +481,16 @@ fn install_icons(data: &Path) -> io::Result<()> {
     let svg_dir = base.join("scalable/apps");
     fs::create_dir_all(&svg_dir)?;
     write_if_changed(&svg_dir.join(format!("{APP_ID}.svg")), ICON_SVG.as_bytes())?;
-    let _ = fs::remove_file(svg_dir.join(format!("{OLD_ID}.svg")));
+    for old in OLD_IDS {
+        let _ = fs::remove_file(svg_dir.join(format!("{old}.svg")));
+    }
     for (size, png) in ICON_PNGS {
         let dir = base.join(format!("{size}x{size}/apps"));
         fs::create_dir_all(&dir)?;
         write_if_changed(&dir.join(format!("{APP_ID}.png")), png)?;
-        let _ = fs::remove_file(dir.join(format!("{OLD_ID}.png")));
+        for old in OLD_IDS {
+            let _ = fs::remove_file(dir.join(format!("{old}.png")));
+        }
     }
     Ok(())
 }
@@ -506,10 +512,13 @@ pub fn ensure_desktop_entry() -> io::Result<()> {
     fs::create_dir_all(&apps)?;
     let exec = launch_path();
     write_if_changed(&apps.join(DESKTOP_ID), desktop_entry(&exec).as_bytes())?;
-    // Ancien nom : raccourci retiré ; s'il était le gestionnaire par défaut, RSE-FS
+    // Anciens noms : raccourci retiré ; s'il était le gestionnaire par défaut, Arbora
     // prend sa place (dossiers et « Afficher dans le dossier »)
-    let old = format!("{OLD_ID}.desktop");
-    if apps.join(&old).exists() {
+    for id in OLD_IDS {
+        let old = format!("{id}.desktop");
+        if !apps.join(&old).exists() {
+            continue;
+        }
         let _ = fs::remove_file(apps.join(&old));
         if let Some(config) = config_home() {
             let mimeapps = config.join("mimeapps.list");
@@ -531,37 +540,58 @@ pub fn ensure_desktop_entry() -> io::Result<()> {
     Ok(())
 }
 
-/// Dock de GNOME : si l'ancien « fichiers.desktop » y était épinglé, RSE-FS prend
-/// sa place (sinon l'épingle disparaît avec l'ancien raccourci)
+/// Dock de GNOME : si un ancien raccourci (« rse-fs.desktop », « fichiers.desktop »)
+/// y était épinglé, Arbora prend sa place (sinon l'épingle disparaît avec lui)
 pub fn migrate_dock_favorite() {
     let Ok(out) = std::process::Command::new("gsettings").args(["get", "org.gnome.shell", "favorite-apps"]).output() else {
         return;
     };
-    let list = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    let (old, new) = (format!("'{OLD_ID}.desktop'"), format!("'{DESKTOP_ID}'"));
-    if !out.status.success() || !list.contains(&old) {
+    if !out.status.success() {
         return;
     }
-    let fixed = if list.contains(&new) {
-        // Les deux épinglés : on garde le nouveau seulement
-        list.replace(&format!("{old}, "), "").replace(&format!(", {old}"), "").replace(&old, "")
-    } else {
-        list.replace(&old, &new)
-    };
-    let _ = std::process::Command::new("gsettings").args(["set", "org.gnome.shell", "favorite-apps", &fixed]).status();
+    let list = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let fixed = replace_favorites(&list, OLD_IDS, DESKTOP_ID);
+    if fixed != list {
+        let _ = std::process::Command::new("gsettings").args(["set", "org.gnome.shell", "favorite-apps", &fixed]).status();
+    }
+}
+
+/// Liste des favoris du dock (« ['a.desktop', 'b.desktop'] ») où les anciens
+/// raccourcis sont remplacés par le nouveau, une seule fois, à la place du premier
+fn replace_favorites(list: &str, old_ids: &[&str], new_id: &str) -> String {
+    let new = format!("'{new_id}'");
+    let olds: Vec<String> = old_ids.iter().map(|id| format!("'{id}.desktop'")).collect();
+    if !olds.iter().any(|o| list.contains(o.as_str())) {
+        return list.to_string();
+    }
+    let inner = list.trim().trim_start_matches('[').trim_end_matches(']');
+    let mut out: Vec<String> = Vec::new();
+    for item in inner.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        let item = if olds.iter().any(|o| o == item) { new.clone() } else { item.to_string() };
+        if !out.contains(&item) {
+            out.push(item);
+        }
+    }
+    format!("[{}]", out.join(", "))
 }
 
 fn fm1_service(exec: &Path) -> String {
     format!("[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec=\"{}\" --service\n", exec.display())
 }
 
-/// Reprise des données de l'ancien nom « Fichiers » : le dossier des préférences
-/// (préférences, serveurs) et celui des données (favoris) sont renommés, une fois.
+/// Reprise des données des anciens noms (« RSE-FS », « Fichiers ») : le dossier des
+/// préférences (préférences, serveurs, disques SharePoint, associations) et celui
+/// des données (favoris, rclone) sont renommés, une fois. Le nom le plus récent
+/// l'emporte.
 pub fn migrate_old_name() {
-    for base in [dirs::config_dir(), dirs::data_dir()].into_iter().flatten() {
-        let (old, new) = (base.join(OLD_ID), base.join(APP_DIR));
-        if old.is_dir() && !new.exists() {
-            let _ = fs::rename(&old, &new);
+    let bases = [dirs::config_dir(), dirs::data_dir(), dirs::home_dir().map(|h| h.join(".local/lib"))];
+    for base in bases.into_iter().flatten() {
+        let new = base.join(APP_DIR);
+        for id in OLD_IDS {
+            let old = base.join(id);
+            if old.is_dir() && !new.exists() {
+                let _ = fs::rename(&old, &new);
+            }
         }
     }
 }
@@ -576,7 +606,7 @@ pub fn launch_path() -> PathBuf {
 
 fn desktop_entry(exec: &Path) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=RSE-FS\nGenericName=Gestionnaire de fichiers\n\
+        "[Desktop Entry]\nType=Application\nName=Arbora\nGenericName=Gestionnaire de fichiers\n\
          GenericName[en]=File Manager\nGenericName[de]=Dateiverwaltung\nGenericName[it]=Gestore di file\n\
          Comment=Parcourir, prévisualiser et créer des fichiers\nComment[en]=Browse, preview and create files\n\
          Comment[de]=Dateien durchsuchen, ansehen und erstellen\nComment[it]=Sfoglia, visualizza in anteprima e crea file\n\
@@ -587,7 +617,7 @@ fn desktop_entry(exec: &Path) -> String {
     )
 }
 
-/// Fait de RSE-FS le gestionnaire de dossiers par défaut pour l'utilisateur.
+/// Fait d'Arbora le gestionnaire de dossiers par défaut pour l'utilisateur.
 pub fn install_as_default() -> io::Result<()> {
     let data = data_home().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, t!("dossier personnel introuvable")))?;
     let config = config_home().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, t!("dossier de configuration introuvable")))?;
@@ -685,11 +715,11 @@ mod tests {
 
     #[test]
     fn mimeapps() {
-        let a = set_mime_default("", "inode/directory", "rse-fs.desktop");
-        assert_eq!(a, "[Default Applications]\ninode/directory=rse-fs.desktop;\n");
+        let a = set_mime_default("", "inode/directory", "arbora.desktop");
+        assert_eq!(a, "[Default Applications]\ninode/directory=arbora.desktop;\n");
         let b = "[Added Associations]\nx=y\n\n[Default Applications]\ntext/plain=gedit.desktop\ninode/directory=org.gnome.Nautilus.desktop;\n[Other]\nz=1\n";
-        let r = set_mime_default(b, "inode/directory", "rse-fs.desktop");
-        assert!(r.contains("inode/directory=rse-fs.desktop;"));
+        let r = set_mime_default(b, "inode/directory", "arbora.desktop");
+        assert!(r.contains("inode/directory=arbora.desktop;"));
         assert!(!r.contains("Nautilus"));
         assert!(r.contains("text/plain=gedit.desktop"));
         assert!(r.contains("[Other]\nz=1"));
@@ -701,6 +731,17 @@ mod tests {
         assert_eq!(s, r##"<svg fill="#ffffff" color="#ffffff"><g fill="#ffffff"><path fill="#ffffff"/></g></svg>"##);
         let t = recolor_symbolic(r##"<svg x="1"><path d="M0"/><path fill="currentColor"/></svg>"##, "#aabbcc");
         assert!(t.starts_with(r##"<svg fill="#aabbcc""##) && !t.contains("currentColor"));
+    }
+
+    #[test]
+    fn favoris_du_dock() {
+        let l = "['org.gnome.Nautilus.desktop', 'rse-fs.desktop', 'firefox.desktop']";
+        assert_eq!(replace_favorites(l, OLD_IDS, DESKTOP_ID), "['org.gnome.Nautilus.desktop', 'arbora.desktop', 'firefox.desktop']");
+        let l = "['fichiers.desktop', 'arbora.desktop', 'rse-fs.desktop']";
+        assert_eq!(replace_favorites(l, OLD_IDS, DESKTOP_ID), "['arbora.desktop']");
+        let l = "['firefox.desktop']";
+        assert_eq!(replace_favorites(l, OLD_IDS, DESKTOP_ID), l);
+        assert_eq!(replace_favorites("@as []", OLD_IDS, DESKTOP_ID), "@as []");
     }
 
     #[test]

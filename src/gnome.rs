@@ -1,5 +1,5 @@
 //! Réglages de GNOME et de Nautilus, lus avec `gsettings` (sans dépendance).
-//! RSE-FS suit ainsi les mêmes préférences que le gestionnaire de fichiers d'origine.
+//! Arbora suit ainsi les mêmes préférences que le gestionnaire de fichiers d'origine.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

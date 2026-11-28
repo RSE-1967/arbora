@@ -1,17 +1,17 @@
 //! Disques SharePoint (Microsoft 365), montés comme des dossiers avec rclone.
 //!
 //! Repris de l'application « Disques SharePoint » (sharepoint-mount) et intégré à
-//! RSE-FS : la vue Réseau et la barre latérale montrent les disques, la fenêtre
+//! Arbora : la vue Réseau et la barre latérale montrent les disques, la fenêtre
 //! d'ajout est dans `app/sharepoint_ui.rs`. rclone fait le vrai travail : connexion
 //! Microsoft (OAuth dans le navigateur), choix de la bibliothèque de documents,
 //! montage FUSE avec cache local.
 //!
-//! Linux seulement pour l'instant (FUSE). Réglages : ~/.config/rse-fs/sharepoint ;
+//! Linux seulement pour l'instant (FUSE). Réglages : ~/.config/arbora/sharepoint ;
 //! les disques de l'ancienne application (~/.config/sharepoint-mount/config.toml)
 //! sont repris au premier lancement. Les connexions elles-mêmes restent dans
 //! ~/.config/rclone/rclone.conf.
 //!
-//! RSE-FS — créé par Roberto Segalla (RSE).
+//! Arbora — créé par Roberto Segalla (RSE).
 
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read};
@@ -66,7 +66,7 @@ fn config_path() -> PathBuf {
 }
 
 /// Disques configurés. Au premier lancement, ceux de l'ancienne application
-/// « Disques SharePoint » sont repris (et enregistrés dans le format de RSE-FS).
+/// « Disques SharePoint » sont repris (et enregistrés dans le format d'Arbora).
 pub fn load() -> Vec<Drive> {
     if !supported() {
         return Vec::new();
@@ -143,7 +143,7 @@ pub fn parse(text: &str) -> Vec<Drive> {
 }
 
 pub fn to_text(list: &[Drive]) -> String {
-    let mut s = String::from("# Disques SharePoint de RSE-FS (connexions rclone)\n");
+    let mut s = String::from("# Disques SharePoint d'Arbora (connexions rclone)\n");
     for d in list {
         s.push_str(&format!(
             "\n[{}]\nconnexion = {}\nsite = {}\nsous_dossier = {}\ndossier = {}\nlecture_seule = {}\nautomatique = {}\n",
@@ -279,7 +279,7 @@ pub fn bin() -> &'static Path {
     static BIN: OnceLock<PathBuf> = OnceLock::new();
     BIN.get_or_init(|| {
         let mut c: Vec<PathBuf> = Vec::new();
-        c.push(home().join(".local/lib/rse-fs/rclone"));
+        c.push(home().join(".local/lib/arbora/rclone"));
         c.push(home().join(".local/lib/sharepoint-mount/rclone"));
         if let Some(path) = std::env::var_os("PATH") {
             c.extend(std::env::split_paths(&path).map(|d| d.join("rclone")));
@@ -522,7 +522,7 @@ pub fn unmount(mp: &Path, force: bool) -> Result<(), String> {
     run(Command::new(prog).arg(flag).arg(mp)).map_err(friendly)
 }
 
-/// `rse-fs --mount-sharepoint` (ouverture de session) : monte les disques
+/// `arbora --mount-sharepoint` (ouverture de session) : monte les disques
 /// « automatiques », en réessayant tant que le réseau n'est pas prêt
 pub fn mount_auto() -> i32 {
     let mut code = 0;
@@ -545,7 +545,7 @@ pub fn mount_auto() -> i32 {
     code
 }
 
-/// `rse-fs --unmount-sharepoint` : démonte tous les disques
+/// `arbora --unmount-sharepoint` : démonte tous les disques
 pub fn unmount_all() -> i32 {
     let mounted = mounted_paths();
     let mut code = 0;
@@ -560,9 +560,21 @@ pub fn unmount_all() -> i32 {
     code
 }
 
+/// Ancien nom (RSE-FS) du raccourci de montage à l'ouverture de session : remplacé
+/// par celui d'Arbora, qui lance le nouveau programme
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn migrate_autostart() {
+    let dir = dirs::config_dir().unwrap_or_else(|| home().join(".config")).join("autostart");
+    let old = dir.join("rse-fs-sharepoint.desktop");
+    if old.exists() {
+        let _ = std::fs::remove_file(&old);
+        let _ = set_autostart(load().iter().any(|d| d.auto_mount));
+    }
+}
+
 /// Montage à l'ouverture de session : un raccourci dans ~/.config/autostart
 fn set_autostart(on: bool) -> Result<(), String> {
-    let file = dirs::config_dir().unwrap_or_else(|| home().join(".config")).join("autostart").join("rse-fs-sharepoint.desktop");
+    let file = dirs::config_dir().unwrap_or_else(|| home().join(".config")).join("autostart").join("arbora-sharepoint.desktop");
     if !on {
         if file.exists() {
             std::fs::remove_file(&file).map_err(|e| e.to_string())?;
@@ -570,7 +582,7 @@ fn set_autostart(on: bool) -> Result<(), String> {
         return Ok(());
     }
     let content = format!(
-        "[Desktop Entry]\nType=Application\nName=RSE-FS SharePoint\nExec=\"{}\" --mount-sharepoint\n\
+        "[Desktop Entry]\nType=Application\nName=Arbora SharePoint\nExec=\"{}\" --mount-sharepoint\n\
          Icon={}\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\nX-GNOME-Autostart-Delay=10\n",
         crate::desktop::launch_path().display(),
         crate::desktop::APP_ID

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Prépare la soumission de RSE-FS à Flathub (après ./publier-github.sh).
+# Prépare la soumission d'Arbora à Flathub (après ./publier-github.sh).
 #
 #   ./preparer-flathub.sh          prépare la dernière version publiée (étiquette vX.Y.Z)
 #   ./preparer-flathub.sh test     prépare, puis construit et installe le Flatpak en local
 #
-# Résultat dans flathub/ : le manifeste io.github.<nom>.RseFs.yml et cargo-sources.json
+# Résultat dans flathub/ : le manifeste io.github.<nom>.Arbora.yml et cargo-sources.json
 # (liste des bibliothèques Rust, car Flathub compile sans accès à Internet). Ce sont les
 # deux fichiers à proposer à Flathub (voir docs/GUIDE.md, section « Publier »).
 set -euo pipefail
@@ -13,14 +13,14 @@ cd "$(dirname "$0")"
 command -v gh >/dev/null || { echo "GitHub CLI (gh) manque : voir publier-github.sh" >&2; exit 1; }
 OWNER="$(gh api user -q .login)"
 # Règle de Flathub : partie « domaine » en minuscules, « - » remplacé par « _ »
-APPID="io.github.$(printf '%s' "$OWNER" | tr 'A-Z-' 'a-z_').RseFs"
+APPID="io.github.$(printf '%s' "$OWNER" | tr 'A-Z-' 'a-z_').Arbora"
 TAG="$(git describe --tags --abbrev=0)"
 COMMIT="$(git rev-list -n1 "$TAG")"
 echo "==> $APPID, version $TAG ($COMMIT)"
 
 mkdir -p flathub
 sed -e "s|@APPID@|$APPID|g" -e "s|@OWNER@|$OWNER|g" -e "s|@TAG@|$TAG|g" -e "s|@COMMIT@|$COMMIT|g" \
-    packaging/flatpak/rse-fs.yml.in > "flathub/$APPID.yml"
+    packaging/flatpak/arbora.yml.in > "flathub/$APPID.yml"
 
 # Liste des bibliothèques Rust, tirée de Cargo.lock
 GEN=build/flatpak-cargo-generator.py

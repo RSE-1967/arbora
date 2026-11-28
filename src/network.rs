@@ -407,7 +407,7 @@ pub fn parse_servers(text: &str) -> Vec<Server> {
 
 pub fn servers_text(list: &[Server]) -> String {
     let clean = |s: &str| s.replace(['\t', '\n'], " ");
-    let mut out = String::from("# Serveurs enregistrés par RSE-FS : nom, adresse, utilisateur, domaine\n");
+    let mut out = String::from("# Serveurs enregistrés par Arbora : nom, adresse, utilisateur, domaine\n");
     for s in list {
         out.push_str(&format!("{}\t{}\t{}\t{}\n", clean(&s.name), s.uri(), clean(&s.user), clean(&s.domain)));
     }
@@ -428,7 +428,7 @@ fn secret_attrs(uri: &str, user: &str) -> [String; 6] {
 /// Enregistre le mot de passe dans le trousseau du système (jamais dans un fichier)
 pub fn store_password(uri: &str, user: &str, password: &str) -> Result<(), String> {
     let mut child = Command::new("secret-tool")
-        .args(["store", "--label", &format!("RSE-FS : {uri}")])
+        .args(["store", "--label", &format!("Arbora : {uri}")])
         .args(secret_attrs(uri, user))
         .stdin(Stdio::piped())
         .stdout(Stdio::null())

@@ -2,15 +2,15 @@
 //!
 //! Depuis Windows 10, un programme ne peut plus changer lui-même l'application par
 //! défaut du système (le choix est protégé par une empreinte que seul l'Explorateur
-//! sait calculer). RSE-FS garde donc ses propres associations, extension par
-//! extension, dans `%APPDATA%\rse-fs\associations` :
+//! sait calculer). Arbora garde donc ses propres associations, extension par
+//! extension, dans `%APPDATA%\arbora\associations` :
 //!
 //! ```text
 //! .pdf = Adobe Acrobat | "C:\Program Files\Adobe\Acrobat DC\Acrobat\Acrobat.exe" "%1"
 //! .txt = Notepad++ | "C:\Program Files\Notepad++\notepad++.exe" "%1"
 //! ```
 //!
-//! Un double-clic dans RSE-FS utilise cette application ; l'Explorateur garde la sienne.
+//! Un double-clic dans Arbora utilise cette application ; l'Explorateur garde la sienne.
 //! La liste des applications proposées est lue dans le registre (`reg query`), aux
 //! mêmes endroits que la boîte « Ouvrir avec » de Windows.
 //!
@@ -60,7 +60,7 @@ pub fn parse(text: &str) -> HashMap<String, WinApp> {
 pub fn to_text(m: &HashMap<String, WinApp>) -> String {
     let mut keys: Vec<&String> = m.keys().collect();
     keys.sort();
-    let mut s = String::from("# Associations de RSE-FS : extension = nom | commande\n");
+    let mut s = String::from("# Associations d'Arbora : extension = nom | commande\n");
     for k in keys {
         let a = &m[k];
         // Le nom ne doit contenir ni « | » ni retour à la ligne
@@ -74,7 +74,7 @@ pub fn load() -> HashMap<String, WinApp> {
     std::fs::read_to_string(assoc_path()).map(|t| parse(&t)).unwrap_or_default()
 }
 
-/// Application choisie dans RSE-FS pour ce fichier
+/// Application choisie dans Arbora pour ce fichier
 pub fn get(path: &Path) -> Option<WinApp> {
     let ext = ext_of(path);
     if ext.is_empty() {

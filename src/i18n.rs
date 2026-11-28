@@ -11,7 +11,7 @@
 //! Elle se change pendant que l'application tourne : la prochaine image est
 //! dessinée dans la nouvelle langue.
 //!
-//! RSE-FS — créé par Roberto Segalla (RSE).
+//! Arbora — créé par Roberto Segalla (RSE).
 
 use std::collections::HashMap;
 use std::fmt::Display;
@@ -102,7 +102,7 @@ pub fn apply(setting: &str) {
     set(Lang::from_code(setting).unwrap_or_else(system));
 }
 
-/// Langue du système. Une langue que RSE-FS ne connaît pas donne l'anglais.
+/// Langue du système. Une langue qu'Arbora ne connaît pas donne l'anglais.
 pub fn system() -> Lang {
     // GNOME : LANGUAGE est une liste de préférences (« fr_CH:fr:en »)
     if let Ok(v) = std::env::var("LANGUAGE") {

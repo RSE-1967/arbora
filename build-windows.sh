@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Compile la version Windows de RSE-FS depuis Linux (Fedora, distrobox Bluefin).
-# Résultat : dist/RSE-FS.exe, un seul fichier à copier sur le PC Windows.
+# Compile la version Windows d'Arbora depuis Linux (Fedora, distrobox Bluefin).
+# Résultat : dist/Arbora.exe, un seul fichier à copier sur le PC Windows.
 #
 # Utilise la cible x86_64-pc-windows-gnu (compilateur MinGW) : pas besoin de
 # Windows ni de Visual Studio.
@@ -31,6 +31,6 @@ echo "==> Compilation pour Windows (quelques minutes la première fois)"
 RUSTFLAGS="${RUSTFLAGS:-} -C target-feature=+crt-static" cargo build --release --target "$TARGET"
 
 mkdir -p dist
-cp "target/$TARGET/release/rse-fs.exe" dist/RSE-FS.exe
-echo "==> Terminé : dist/RSE-FS.exe ($(du -h dist/RSE-FS.exe | cut -f1))"
+cp "target/$TARGET/release/arbora.exe" dist/Arbora.exe
+echo "==> Terminé : dist/Arbora.exe ($(du -h dist/Arbora.exe | cut -f1))"
 echo "    Copiez ce fichier sur le PC Windows et lancez-le : rien à installer."
