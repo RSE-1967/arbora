@@ -604,16 +604,28 @@ pub fn launch_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(APP_ID))
 }
 
+/// Icône du raccourci : chemin complet du SVG installé. GNOME l'affiche alors tout de
+/// suite ; avec un simple nom (« arbora »), une icône installée pendant la session
+/// n'est trouvée qu'après une reconnexion, et le dock montre l'icône générique.
+fn icon_ref() -> String {
+    data_home()
+        .map(|d| d.join("icons/hicolor/scalable/apps").join(format!("{APP_ID}.svg")))
+        .filter(|p| p.exists())
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| APP_ID.to_string())
+}
+
 fn desktop_entry(exec: &Path) -> String {
     format!(
         "[Desktop Entry]\nType=Application\nName=Arbora\nGenericName=Gestionnaire de fichiers\n\
          GenericName[en]=File Manager\nGenericName[de]=Dateiverwaltung\nGenericName[it]=Gestore di file\n\
          Comment=Parcourir, prévisualiser et créer des fichiers\nComment[en]=Browse, preview and create files\n\
          Comment[de]=Dateien durchsuchen, ansehen und erstellen\nComment[it]=Sfoglia, visualizza in anteprima e crea file\n\
-         Exec=\"{}\" %U\nIcon={APP_ID}\nTerminal=false\n\
+         Exec=\"{}\" %U\nIcon={}\nTerminal=false\n\
          Categories=System;FileTools;FileManager;\nKeywords=fichiers;dossiers;aperçu;documents;\n\
          MimeType=inode/directory;\nStartupWMClass={APP_ID}\n",
-        exec.display()
+        exec.display(),
+        icon_ref()
     )
 }
 

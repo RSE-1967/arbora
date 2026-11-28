@@ -19,7 +19,7 @@ renomme les dossiers de préférences, de données et `~/.local/lib` (rclone),
 l'ancien raccourci et transfère le réglage « gestionnaire par défaut » ;
 `migrate_dock_favorite` remplace l'ancien raccourci épinglé au dock de GNOME. Le
 raccourci est écrit avant l'ouverture de la fenêtre (`main.rs`) : GNOME relie la
-fenêtre à son raccourci, donc à son icône, au moment où elle apparaît. L'attribut
+fenêtre à son raccourci, donc à son icône, au moment où elle apparaît. Le raccourci désigne l'icône par le chemin complet du SVG installé (`icon_ref`) : une icône ajoutée pendant la session n'est pas cherchée par son nom avant une reconnexion. L'attribut
 du trousseau reste `fichiers`, pour retrouver les mots de passe déjà enregistrés.
 
 Publication : `.github/workflows/` (vérification à chaque envoi, AppImage et .exe à
