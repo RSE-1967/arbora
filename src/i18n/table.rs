@@ -146,7 +146,6 @@ pub const T: &[[&str; 4]] = &[
     ["📂 Ouvrir", "📂 Open", "📂 Öffnen", "📂 Apri"],
     ["👁 Aperçu rapide", "👁 Quick Look", "👁 Schnellansicht", "👁 Anteprima rapida"],
     ["Espace", "Space", "Leertaste", "Spazio"],
-    ["📂 Ouvrir avec l'application par défaut", "📂 Open with the default application", "📂 Mit der Standardanwendung öffnen", "📂 Apri con l'applicazione predefinita"],
     ["Espace ou Échap pour fermer, ↑ ↓ pour parcourir, Page ↑ ↓ pour les pages ou les feuilles", "Space or Esc to close, ↑ ↓ to browse, Page ↑ ↓ for pages or sheets", "Leertaste oder Esc zum Schliessen, ↑ ↓ zum Blättern, Bild ↑ ↓ für Seiten oder Tabellenblätter", "Spazio o Esc per chiudere, ↑ ↓ per scorrere, Pag ↑ ↓ per pagine o fogli"],
     ["Créer un nouvel élément", "Create a New Item", "Neues Element erstellen", "Crea un nuovo elemento"],
     ["Contenu de départ (facultatif)", "Initial content (optional)", "Anfangsinhalt (optional)", "Contenuto iniziale (facoltativo)"],
@@ -515,4 +514,5 @@ pub const T: &[[&str; 4]] = &[
     ["Choisir un programme", "Choose a program", "Programm auswählen", "Scegli un programma"],
     ["Les fichiers {} s'ouvriront avec l'application de Windows", "{} files will open with the Windows app", "{}-Dateien werden mit der Windows-App geöffnet", "I file {} si apriranno con l'app di Windows"],
     ["Parcourir…", "Browse…", "Durchsuchen …", "Sfoglia…"],
+    ["Barre de tri", "Sort bar", "Sortierleiste", "Barra di ordinamento"],
 ];

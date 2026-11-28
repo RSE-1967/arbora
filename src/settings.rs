@@ -52,6 +52,8 @@ pub struct Settings {
     pub columns_view: bool,
     /// Taille des icônes de la grille en pixels ; 0 = celle de GNOME (Nautilus)
     pub grid_icon: u32,
+    /// Barre « Trier par … puis … » au-dessus de la grille et des colonnes
+    pub sort_bar: bool,
 
     // --- Communs avec Nautilus (utilisés hors GNOME) ---
     pub grid_view: bool,
@@ -81,6 +83,7 @@ impl Default for Settings {
             sort: String::new(),
             columns_view: false,
             grid_icon: 0,
+            sort_bar: false,
             language: String::new(),
             grid_view: true,
             show_hidden: false,
@@ -149,6 +152,7 @@ impl Settings {
                 "tri" => s.sort = v.to_string(),
                 "vue_colonnes" => flag(&mut s.columns_view),
                 "taille_icones_grille" => s.grid_icon = v.parse().unwrap_or(0).min(512),
+                "barre_tri" => flag(&mut s.sort_bar),
                 "archives" => {
                     if matches!(v, "demander" | "extraire" | "ouvrir") {
                         s.archive_open = v.to_string();
@@ -199,6 +203,7 @@ impl Settings {
              tri = {}\n\
              vue_colonnes = {}\n\
              taille_icones_grille = {}\n\
+             barre_tri = {}\n\
              \n\
              # Réglages communs avec Nautilus (sous GNOME, ce sont ceux de GNOME qui comptent)\n\
              vue = {}\n\
@@ -222,6 +227,7 @@ impl Settings {
             self.sort,
             b(self.columns_view),
             self.grid_icon,
+            b(self.sort_bar),
             if self.grid_view { "grille" } else { "liste" },
             b(self.show_hidden),
             b(self.dirs_first),
@@ -267,6 +273,7 @@ mod tests {
         s.sort = "type+,date-".into();
         s.columns_view = true;
         s.grid_icon = 128;
+        s.sort_bar = true;
         s.language = "de".into();
         s.tabs = vec![PathBuf::from("/home/a/Cours"), PathBuf::from("/home/a/Mes documents")];
         assert_eq!(Settings::parse(&s.to_text()), s);

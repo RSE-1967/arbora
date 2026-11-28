@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use eframe::egui::{self, RichText};
+use eframe::egui::{self, pos2, vec2, Rect, RichText};
 
 use crate::fs_ops;
 use crate::office;
@@ -338,6 +338,29 @@ fn pdf(path: &Path, page_idx: usize, px: u32, extra: &mut Vec<(String, String)>)
         page: idx,
         pages: count,
     })
+}
+
+/// Rectangle calé sur la grille des pixels de l'écran (même taille)
+fn snap(ctx: &egui::Context, r: Rect) -> Rect {
+    let ppp = ctx.pixels_per_point();
+    let min = pos2((r.min.x * ppp).round() / ppp, (r.min.y * ppp).round() / ppp);
+    Rect::from_min_size(min, r.size())
+}
+
+/// Taille d'affichage d'une image de `px` pixels : un pixel de l'image pour un pixel
+/// de l'écran au plus (egui compte sinon un pixel par point, et agrandit donc les
+/// images de 25 % à 100 % avec la mise à l'échelle de l'écran : image floue),
+/// réduite pour tenir dans `max`, arrondie au pixel près.
+fn image_size(ctx: &egui::Context, px: egui::Vec2, max: egui::Vec2) -> egui::Vec2 {
+    fit_size(px, max, ctx.pixels_per_point())
+}
+
+fn fit_size(px: egui::Vec2, max: egui::Vec2, ppp: f32) -> egui::Vec2 {
+    let natural = px / ppp;
+    let scale = (max.x / natural.x.max(1.0)).min(max.y / natural.y.max(1.0)).min(1.0);
+    let w = (natural.x * scale * ppp).round().max(1.0);
+    let h = (natural.y * scale * ppp).round().max(1.0);
+    vec2(w / ppp, h / ppp)
 }
 
 /// Une seule texture PDF est gardée en mémoire : celle de la page affichée.
@@ -729,7 +752,8 @@ fn big_icon(ui: &mut egui::Ui, icons: &crate::icons::Icons, path: &Path, kind: F
 pub fn show(ui: &mut egui::Ui, icons: &crate::icons::Icons, p: &Preview, large: bool) -> Option<usize> {
     let mut nav = None;
     ui.push_id(("preview", large), |ui| {
-        let max_h = if large { 520.0 } else { 340.0 };
+        // Aperçu rapide : presque toute la hauteur de la fenêtre, comme Sushi
+        let max_h = if large { (ui.ctx().screen_rect().height() - 190.0).max(420.0) } else { 340.0 };
         let frame = egui::Frame::none()
             .fill(ui.visuals().extreme_bg_color)
             .rounding(8.0)
@@ -738,16 +762,22 @@ pub fn show(ui: &mut egui::Ui, icons: &crate::icons::Icons, p: &Preview, large: 
         match &p.content {
             Content::Image { uri } => {
                 let w = ui.available_width();
-                ui.vertical_centered(|ui| {
-                    ui.add(
-                        egui::Image::new(uri.as_str())
-                            .texture_options(SMOOTH)
-                            .max_width(w)
-                            .max_height(max_h)
-                            .maintain_aspect_ratio(true)
-                            .rounding(6.0),
-                    );
-                });
+                let img = egui::Image::new(uri.as_str()).texture_options(SMOOTH).rounding(6.0);
+                match img.load_for_size(ui.ctx(), vec2(w, max_h)).map(|t| t.size()) {
+                    Ok(Some(px)) => {
+                        let disp = image_size(ui.ctx(), px, vec2(w, max_h));
+                        ui.vertical_centered(|ui| {
+                            let (rect, _) = ui.allocate_exact_size(disp, egui::Sense::hover());
+                            img.paint_at(ui, snap(ui.ctx(), rect));
+                        });
+                    }
+                    Ok(None) => {
+                        ui.vertical_centered(|ui| ui.spinner());
+                    }
+                    Err(e) => {
+                        ui.label(RichText::new(e.to_string()).weak());
+                    }
+                }
             }
             Content::Text { text, truncated, code } => {
                 frame.show(ui, |ui| {
@@ -841,7 +871,7 @@ pub fn show(ui: &mut egui::Ui, icons: &crate::icons::Icons, p: &Preview, large: 
                 // Place disponible, puis largeur en pixels entiers de l'écran
                 let ppp = ui.ctx().pixels_per_point();
                 let aspect = size[1] as f32 / size[0].max(1) as f32;
-                let max = egui::vec2(ui.available_width() - 2.0, if large { 640.0 } else { 420.0 });
+                let max = egui::vec2(ui.available_width() - 2.0, if large { max_h + 120.0 } else { 420.0 });
                 let w_pt = max.x.min(max.y / aspect).max(40.0);
                 let px = (w_pt * ppp).round();
                 let disp = egui::vec2(px / ppp, px / ppp * aspect);
@@ -858,7 +888,12 @@ pub fn show(ui: &mut egui::Ui, icons: &crate::icons::Icons, p: &Preview, large: 
                     egui::Frame::none()
                         .stroke(egui::Stroke::new(1.0_f32, ui.visuals().widgets.noninteractive.bg_stroke.color))
                         .show(ui, |ui| {
-                            ui.add(egui::Image::new((tex.id(), disp)));
+                            // Pixel pour pixel : une position à cheval sur deux pixels
+                            // de l'écran (mise à l'échelle 125 %, 150 %…) rendrait le
+                            // texte flou par interpolation
+                            let (rect, _) = ui.allocate_exact_size(disp, egui::Sense::hover());
+                            let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                            ui.painter().image(tex.id(), snap(ui.ctx(), rect), uv, egui::Color32::WHITE);
                         });
                     if *pages > 1 {
                         ui.add_space(4.0);
@@ -930,4 +965,21 @@ pub fn show(ui: &mut egui::Ui, icons: &crate::icons::Icons, p: &Preview, large: 
             });
     });
     nav
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn taille_des_images() {
+        // Petite image à 150 % : pas agrandie (200 px = 133,3 points)
+        let s = fit_size(vec2(200.0, 100.0), vec2(800.0, 600.0), 1.5);
+        assert_eq!((s.x * 1.5).round(), 200.0);
+        // Grande photo : réduite pour tenir, proportions gardées, pixels entiers
+        let s = fit_size(vec2(4000.0, 3000.0), vec2(800.0, 500.0), 1.25);
+        assert!(s.y <= 500.0 + 0.01 && s.x <= 800.0 + 0.01);
+        assert!(((s.x * 1.25) - (s.x * 1.25).round()).abs() < 1e-3);
+        assert!((s.x / s.y - 4.0 / 3.0).abs() < 0.01);
+    }
 }

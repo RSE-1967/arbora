@@ -102,13 +102,15 @@ Visual Studio nécessaires), puis `cargo build --release`. Le programme est
 
 La disposition est celle de GNOME Fichiers. À gauche, les emplacements : dossier
 personnel, Récents, Favoris, Documents, Téléchargements, Corbeille, signets, disques et
-réseau. En haut, le chemin cliquable (Ctrl+L pour le saisir), la recherche, le choix
-de la vue (colonnes, grille ou liste) et le tri. Au centre, les fichiers. À droite,
-l'aperçu (F9).
+réseau. En haut, comme dans Nautilus, peu de boutons : précédent et suivant, le chemin
+cliquable (Ctrl+L pour le saisir) avec son menu ⋮, la loupe de recherche (Ctrl+F), puis
+le bouton de vue. Ce bouton passe de la liste à la grille ; la petite flèche collée à
+lui ouvre le menu de la vue : liste, grille ou colonnes, panneau d'aperçu, taille des
+icônes et tri. Au centre, les fichiers. À droite, l'aperçu (F9), qu'on peut masquer.
 
 **Taille des icônes de la grille.** Ctrl+molette (ou pincement sur le pavé tactile),
 Ctrl+plus et Ctrl+moins agrandissent ou réduisent les icônes, de 32 à 256 pixels, en dix
-crans. Le menu du tri (la flèche à côté des boutons de vue) a aussi une glissière avec
+crans. Le menu de la vue (la flèche à côté du bouton de vue) a aussi une glissière avec
 − et +. Ctrl+0 revient à la taille de GNOME (réglage de Nautilus). La taille choisie est
 gardée d'une session à l'autre ; elle ne change pas Nautilus.
 
@@ -129,11 +131,12 @@ ceux de même date par nom.
 - En liste, un clic sur un en-tête de colonne trie selon ce seul critère (un second
   clic inverse l'ordre). Maj+clic ajoute la colonne comme critère suivant ; son rang
   s'affiche à côté de la flèche (« Date ▼2 »).
-- En grille et en colonnes, la barre « Trier par » montre la chaîne : « Trier par [Type] ↑ puis
-  [Date] ↓ ». Chaque critère se change dans sa liste, la flèche inverse le sens, ✕ le
-  retire, + en ajoute un (jusqu'à quatre).
-- Le menu du tri (flèche de la barre d'outils) fonctionne de la même façon, avec
+- Le menu de la vue (flèche de la barre d'outils) fonctionne de la même façon, avec
   Maj+clic pour ajouter.
+- En grille et en colonnes, la case « Barre de tri » de ce menu affiche au-dessus des
+  fichiers la chaîne complète : « Trier par [Type] ↑ puis [Date] ↓ ». Chaque critère se
+  change dans sa liste, la flèche inverse le sens, ✕ le retire, + en ajoute un (jusqu'à
+  quatre). Elle est masquée par défaut pour garder la fenêtre légère.
 
 Date et Taille commencent par les plus récents et les plus gros. Le tri choisi est
 gardé d'une séance à l'autre ; tant qu'aucun tri n'a été choisi, c'est celui de
@@ -486,6 +489,14 @@ La barre latérale montre les signets GTK (`~/.config/gtk-3.0/bookmarks`), les m
 dans Nautilus. Les miniatures vont dans le cache commun `~/.cache/thumbnails` : celles de
 Nautilus sont réutilisées et celles de RSE-FS servent aussi à Nautilus. La corbeille
 suit la norme freedesktop, elle est donc partagée avec GNOME Fichiers.
+
+### L'aperçu rapide
+
+Espace ouvre une grande fenêtre d'aperçu, comme celle de GNOME (Sushi). Les images y
+sont montrées à leur taille réelle tant qu'elles tiennent, un pixel de l'image pour un
+pixel de l'écran, même avec une mise à l'échelle de 125 % ou 150 %. Les grandes photos
+sont réduites proprement. Les pages PDF sont dessinées à la taille affichée. ↑ et ↓
+passent au fichier suivant, Page ↑ et Page ↓ changent de page, Espace ou Échap ferme.
 
 ### Windows et macOS
 

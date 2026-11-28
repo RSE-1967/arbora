@@ -225,6 +225,13 @@ note sa largeur dans la même image : la plus grande l'emporte. Avant, la derni�
 Le panneau réduit alors la grande texture ; les textures des PDF et des photos ont
 des mipmaps (`preview::SMOOTH`) pour que cette réduction reste propre.
 
+Les images et les pages sont peintes à une position arrondie au pixel de l'écran
+(`preview::snap`). Avec une mise à l'échelle fractionnaire (125 %, 150 %), un
+rectangle placé à cheval sur deux pixels serait interpolé, donc flou. Pour la même
+raison, `image_size` montre une image à un pixel d'image par pixel d'écran au plus :
+par défaut egui compte un pixel par point et agrandit donc l'image du facteur
+d'échelle.
+
 ### Miniatures
 
 Les demandes vont dans une pile commune aux fils de travail : la plus récente est

@@ -217,6 +217,8 @@ enum Action {
     /// Vue en colonnes, flèche droite : entrer dans le dossier sélectionné
     ColumnEnter,
     TogglePreview,
+    /// Barre « Trier par … » au-dessus de la grille et des colonnes
+    ToggleSortBar,
     /// Clic sur un critère : critère unique (ou sens inversé)
     SortBy(SortBy),
     /// Maj+clic : critère suivant de la chaîne
@@ -2504,6 +2506,10 @@ impl FileManager {
                 }
             }
             Action::TogglePreview => self.show_preview = !self.show_preview,
+            Action::ToggleSortBar => {
+                self.settings.sort_bar = !self.settings.sort_bar;
+                self.save_settings();
+            }
             Action::SortBy(s) => self.set_sort(|c| c.click(s)),
             Action::SortAdd(s) => self.set_sort(|c| c.add(s)),
             Action::SortToggle(i) => self.set_sort(|c| c.toggle(i)),
@@ -3124,7 +3130,7 @@ impl FileManager {
             let right_w = if self.toolbar_right_w > 0.0 {
                 self.toolbar_right_w + 8.0
             } else {
-                5.0 * 38.0 + 34.0 + right_buttons.len() as f32 * 34.0 + 24.0
+                3.0 * 38.0 + right_buttons.len() as f32 * 34.0 + 24.0
             };
             let pill_left = ui.cursor().left();
             let pill_right = pill_left + (ui.available_width() - right_w).max(160.0);
@@ -3193,43 +3199,42 @@ impl FileManager {
             ui.painter().set(bg_idx, egui::Shape::rect_filled(pill, pal.radius + 2.0, fill));
             ui.add_space((pill_right - ui.cursor().left() + 6.0).max(0.0));
 
-            // Nouvel onglet, aperçu, affichage, tri, puis boutons de la fenêtre
+            // Comme Nautilus : recherche, puis sélecteur de vue (un bouton et son menu
+            // collés), puis boutons de la fenêtre. Le reste est dans les menus.
             let right_start = ui.cursor().left();
-            if self.icons.button(ui, "tab-new-symbolic", "+", true, false).on_hover_text(t!("Nouvel onglet (Ctrl+T)")).clicked() {
-                actions.push(Action::NewTab(self.current.clone()));
-            }
             if self
                 .icons
-                .button(ui, "sidebar-show-right-symbolic", "👁", true, self.show_preview)
-                .on_hover_text(t!("Panneau d'aperçu (F9)"))
+                .button(ui, "edit-find-symbolic", "🔍", true, self.searching)
+                .on_hover_text(t!("Rechercher (Ctrl+F)"))
                 .clicked()
             {
-                actions.push(Action::TogglePreview);
+                actions.push(Action::ToggleSearch);
             }
-            // Trois boutons collés, comme le sélecteur de vue du Finder
-            ui.scope(|ui| {
-                ui.spacing_mut().item_spacing.x = 1.0;
-                let views = [
-                    (ViewMode::Columns, "view-columns-symbolic", "▥", t!("Colonnes (Ctrl+3)")),
-                    (ViewMode::Grid, "view-grid-symbolic", "⊞", t!("Grille (Ctrl+2)")),
-                    (ViewMode::List, "view-list-symbolic", "☰", t!("Liste (Ctrl+1)")),
-                ];
-                for (v, icon, fallback, tip) in views {
-                    if self.icons.button(ui, icon, fallback, true, self.view == v).on_hover_text(tip).clicked() {
-                        actions.push(Action::SetView(v));
-                    }
-                }
-            });
+            ui.spacing_mut().item_spacing.x = 1.0;
+            // Le bouton montre la vue vers laquelle il bascule : liste ↔ grille
+            let (next, icon, fallback, tip) = if self.view == ViewMode::Grid {
+                (ViewMode::List, "view-list-symbolic", "☰", t!("Liste (Ctrl+1)"))
+            } else {
+                (ViewMode::Grid, "view-grid-symbolic", "⊞", t!("Grille (Ctrl+2)"))
+            };
+            if self.icons.button(ui, icon, fallback, true, false).on_hover_text(tip).clicked() {
+                actions.push(Action::SetView(next));
+            }
             let chain = self.sort.clone();
+            let (show_preview, sort_bar) = (self.show_preview, self.settings.sort_bar);
             self.icons.menu(ui, "pan-down-symbolic", "⌄", |ui| {
-                ui.set_min_width(220.0);
-                // Les trois vues sont aussi ici, en texte : utile si une icône manque
+                ui.set_min_width(240.0);
                 ui.label(RichText::new(t!("Vue")).weak());
                 for (v, label) in [(ViewMode::List, t!("Liste")), (ViewMode::Grid, t!("Grille")), (ViewMode::Columns, t!("Colonnes"))] {
                     if ui.radio(self.view == v, label).clicked() {
                         actions.push(Action::SetView(v));
                         ui.close_menu();
                     }
+                }
+                let mut p = show_preview;
+                if ui.checkbox(&mut p, t!("Panneau d'aperçu (F9)")).changed() {
+                    actions.push(Action::TogglePreview);
+                    ui.close_menu();
                 }
                 if self.view == ViewMode::Grid {
                     ui.add_space(4.0);
@@ -3264,9 +3269,17 @@ impl FileManager {
                         ui.close_menu();
                     }
                 }
+                if self.view != ViewMode::List {
+                    let mut b = sort_bar;
+                    if ui.checkbox(&mut b, t!("Barre de tri")).changed() {
+                        actions.push(Action::ToggleSortBar);
+                        ui.close_menu();
+                    }
+                }
                 ui.separator();
                 ui.label(RichText::new(t!("Maj+clic : ajouter comme critère suivant")).weak().small());
             });
+            ui.spacing_mut().item_spacing.x = 6.0;
             if !right_buttons.is_empty() {
                 ui.add_space(8.0);
                 window_buttons(ui, &self.icons, &right_buttons, maximized);
@@ -3393,7 +3406,6 @@ impl FileManager {
         let dirs_first = self.gs.dirs_first;
         let is_default = self.is_default;
         let desktop = self.desktop;
-        let searching = self.searching;
         let icons = &self.icons;
         ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect), |ui| {
             flat_buttons(ui, pal);
@@ -3401,13 +3413,6 @@ impl FileManager {
                 if !left_buttons.is_empty() {
                     window_buttons(ui, icons, &left_buttons, maximized);
                     ui.add_space(4.0);
-                }
-                if icons
-                    .button(ui, "edit-find-symbolic", "🔍", true, searching)
-                    .on_hover_text(t!("Rechercher (Ctrl+F)"))
-                    .clicked()
-                {
-                    actions.push(Action::ToggleSearch);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     icons.menu(ui, "open-menu-symbolic", "☰", |ui| {
@@ -3584,10 +3589,13 @@ impl FileManager {
                 FontId::proportional(body),
                 color,
             );
-            if cresp.hovered() {
-                ui.painter().rect_filled(close, 10.0, ui.visuals().widgets.hovered.bg_fill);
+            // Croix de fermeture sur l'onglet actif ou survolé seulement (libadwaita)
+            if active || resp.hovered() || cresp.hovered() {
+                if cresp.hovered() {
+                    ui.painter().rect_filled(close, 10.0, ui.visuals().widgets.hovered.bg_fill);
+                }
+                ui.painter().text(close.center(), Align2::CENTER_CENTER, "✕", FontId::proportional(body * 0.8), ui.visuals().weak_text_color());
             }
-            ui.painter().text(close.center(), Align2::CENTER_CENTER, "✕", FontId::proportional(body * 0.8), ui.visuals().weak_text_color());
             let resp = resp.on_hover_text(path.display().to_string());
             if cresp.clicked() || resp.middle_clicked() {
                 actions.push(Action::CloseTab(i));
@@ -3684,12 +3692,16 @@ impl FileManager {
         match self.view {
             ViewMode::List => self.list_view(ui, &vis, can_paste, in_trash, no_create, actions),
             ViewMode::Grid => {
-                self.sort_bar(ui, actions);
+                if self.settings.sort_bar {
+                    self.sort_bar(ui, actions);
+                }
                 self.wheel_zoom(ui, actions);
                 self.grid_view(ui, &vis, can_paste, in_trash, no_create, actions)
             }
             ViewMode::Columns => {
-                self.sort_bar(ui, actions);
+                if self.settings.sort_bar {
+                    self.sort_bar(ui, actions);
+                }
                 self.columns_view(ui, &vis, can_paste, in_trash, no_create, actions)
             }
         }
@@ -4298,12 +4310,19 @@ impl FileManager {
         };
         let mut open = true;
         let screen = ctx.screen_rect();
+        let open_label = match self.open_info.as_ref().filter(|(t, _)| *t == p.path).and_then(|(_, o)| o.default.as_ref()) {
+            Some(app) => tf!("Ouvrir avec {}", app.name),
+            None => t!("Ouvrir").to_string(),
+        };
+        // Grande fenêtre, comme l'aperçu de GNOME (Sushi) : l'image est montrée à sa
+        // taille réelle tant qu'elle tient
+        let size = [(screen.width() * 0.7).clamp(480.0, 1200.0), (screen.height() * 0.85).max(360.0)];
         egui::Window::new(p.name.as_str())
             .id(egui::Id::new("apercu_rapide"))
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
-            .default_size([780.0, 600.0])
+            .default_size(size)
             .pivot(Align2::CENTER_CENTER)
             .default_pos(screen.center())
             .show(ctx, |ui| {
@@ -4315,12 +4334,15 @@ impl FileManager {
                             actions.push(Action::PdfPage(n));
                         }
                     });
-                ui.separator();
-                ui.horizontal(|ui| {
-                    if ui.button(t!("📂 Ouvrir avec l'application par défaut")).clicked() {
+                ui.add_space(6.0);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui
+                        .button(open_label.as_str())
+                        .on_hover_text(t!("Espace ou Échap pour fermer, ↑ ↓ pour parcourir, Page ↑ ↓ pour les pages ou les feuilles"))
+                        .clicked()
+                    {
                         actions.push(Action::OpenExternal(p.path.clone()));
                     }
-                    ui.label(RichText::new(t!("Espace ou Échap pour fermer, ↑ ↓ pour parcourir, Page ↑ ↓ pour les pages ou les feuilles")).weak());
                 });
             });
         if !open {

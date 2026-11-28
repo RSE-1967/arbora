@@ -140,11 +140,14 @@ impl Palette {
         }
     }
 
-    /// Fond des éléments sélectionnés dans la liste des fichiers. Sous Windows 11,
-    /// l'Explorateur les teinte de la couleur d'accent ; la barre latérale reste grise.
+    /// Fond des éléments sélectionnés dans la liste des fichiers. L'Explorateur de
+    /// Windows 11 et Nautilus les teintent de la couleur d'accent ; la barre latérale
+    /// reste grise.
     pub fn content_selection_bg(&self) -> Color32 {
         match self.desktop {
             Desktop::Windows => self.accent.gamma_multiply(if self.dark { 0.40 } else { 0.20 }),
+            // Nautilus (GNOME 43 et suivants) : fichiers choisis teintés de l'accent
+            Desktop::Gnome | Desktop::OtherLinux => self.accent.gamma_multiply(if self.dark { 0.32 } else { 0.18 }),
             _ => self.selection_bg(),
         }
     }
