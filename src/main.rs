@@ -37,6 +37,7 @@ mod preview;
 mod settings;
 mod sharepoint;
 mod sorting;
+mod tags;
 mod theme;
 mod thumbcache;
 mod thumbs;

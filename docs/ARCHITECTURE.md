@@ -136,6 +136,7 @@ bouton Annuler lève un drapeau atomique que la copie vérifie à chaque mégaoc
 | `apps.rs` | applications installées, associations de types, terminal | oui |
 | `winassoc.rs` | « Ouvrir avec » sous Windows : registre, associations propres à Arbora | oui |
 | `favorites.rs` | favoris | oui |
+| `tags.rs` | étiquettes : attribut `user.xdg.tags`, flux NTFS, index local | oui |
 | `network.rs` | partages réseau avec `gio` | oui |
 | `sharepoint.rs` | disques SharePoint : réglages, rclone (connexion, montage FUSE) | oui |
 | `app/sharepoint_ui.rs` | fenêtre d'ajout, menus et suivi des montages SharePoint | |
@@ -342,6 +343,34 @@ reconnaissent les deux (`sp_target`) et montent avant d'ouvrir. Le montage à l'
 de session est un raccourci `~/.config/autostart/arbora-sharepoint.desktop` qui lance
 `arbora --mount-sharepoint`, tenu à jour à chaque enregistrement. Linux seulement
 (`sharepoint::supported`).
+
+### Étiquettes
+
+`tags.rs` ne dépend que de la bibliothèque standard. Il cache trois manières de
+garder les étiquettes derrière `read`, `write` et `copy` :
+
+- Linux : attribut étendu `user.xdg.tags` (valeurs séparées par des virgules, le format
+  de Dolphin), par `getxattr`, `setxattr` et `removexattr` de la glibc déclarées dans
+  le module, sans crate en plus ;
+- Windows : flux NTFS `fichier:user.xdg.tags`, même contenu. Écrire un flux change la
+  date de modification sous NTFS : elle est remise ensuite ;
+- sinon, ou quand le support répond « non pris en charge » (`ENOTSUP`, `ENOSYS`,
+  code Windows 123 ou 50) : index local.
+
+L'index (`~/.local/share/arbora/etiquettes`, texte, une ligne par entrée) tient trois
+listes : `D` les étiquettes et leur couleur (0 à 7, l'ordre du Finder), `L` les
+étiquettes gardées seulement ici, `K` les fichiers étiquetés déjà vus sur le disque.
+Il est protégé par un verrou, car `fs_ops::read_dir` lit les étiquettes dans le fil de
+lecture des dossiers (`Entry::tags`). `DirReader` n'essaie l'attribut qu'une fois par
+dossier sur un support qui n'en a pas. Les lignes `L` et `D` sont écrites tout de
+suite ; les lignes `K`, qui changent en parcourant les dossiers, au plus toutes les
+deux secondes (`save_if_dirty`, appelé à chaque image).
+
+La vue d'une étiquette est un emplacement virtuel `tag:///nom` (`tags::tag_path`),
+traité comme Favoris : `reload_inner` relit chaque élément de `tags::find` et écarte
+ceux qui n'ont plus l'étiquette. `ops::copy_progress` appelle `tags::copy` après chaque
+fichier et dossier copié (`fs::copy` ne recopie pas les attributs) ; renommages et
+déplacements appellent `tags::moved`, comme pour les favoris.
 
 ### Vue en colonnes
 

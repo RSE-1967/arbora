@@ -28,10 +28,14 @@ pub struct Entry {
     pub child_count: Option<usize>,
     pub modified: Option<SystemTime>,
     pub kind: FileKind,
+    /// Étiquettes (attribut user.xdg.tags, flux NTFS ou index local)
+    pub tags: Vec<String>,
 }
 
 pub fn read_dir(dir: &Path, show_hidden: bool) -> io::Result<Vec<Entry>> {
     let mut out = Vec::new();
+    // Un seul essai d'attribut étendu par dossier sur un support qui n'en a pas
+    let mut tag_reader = crate::tags::DirReader::default();
     for item in fs::read_dir(dir)? {
         let item = match item {
             Ok(i) => i,
@@ -53,6 +57,7 @@ pub fn read_dir(dir: &Path, show_hidden: bool) -> io::Result<Vec<Entry>> {
         // Le nombre d'éléments des sous-dossiers est compté plus tard, en arrière-plan
         let child_count = None;
         let kind = FileKind::from_path(&path, is_dir);
+        let tags = tag_reader.read(&path);
         out.push(Entry {
             path,
             key: crate::natural::sort_key(&name),
@@ -64,6 +69,7 @@ pub fn read_dir(dir: &Path, show_hidden: bool) -> io::Result<Vec<Entry>> {
             child_count,
             modified,
             kind,
+            tags,
         });
     }
     Ok(out)
@@ -205,6 +211,7 @@ pub fn entry_for(path: &Path) -> Option<Entry> {
         child_count: None,
         modified: meta.modified().ok(),
         kind: FileKind::from_path(path, is_dir),
+        tags: crate::tags::read(path),
     })
 }
 

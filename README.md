@@ -48,6 +48,7 @@ Windows 11 conventions on Windows. Formerly known as RSE-FS.
 | **Previews** | Images, PDF, `.docx`, `.xlsx`, `.odt`, `.ods`, `.odp`, old `.doc` and `.xls`, text and code, archives. Press Space for a quick look, like on macOS. |
 | **Views** | List, grid with adjustable icon size, and Finder-style columns. |
 | **Everyday work** | Tabs, sorting by several criteria at once, undo, background copies, drag and drop, starred files, cut and copy markers. |
+| **Tags** | Coloured tags on files and folders, a view of everything with a tag, `#exams` search. Compatible with Dolphin (KDE) on Linux; kept in a local index on USB sticks and SharePoint. |
 | **Create** | New text, Markdown, Word, Excel and LibreOffice documents straight from the context menu. |
 | **Archives** | Extract and compress ZIP, tar.gz, tar.xz, tar.zst and 7z. |
 | **Network** | SMB, SFTP, FTP, WebDAV and NFS servers, passwords kept in the system keyring. |

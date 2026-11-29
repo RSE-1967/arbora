@@ -28,6 +28,7 @@
       <li>Instant preview of images, PDF, Word, Excel and LibreOffice documents, including old .doc and .xls files</li>
       <li>Create text, Markdown, Word, Excel and LibreOffice documents directly</li>
       <li>Tabs, multi-level sorting, archives, network shares (SMB, SFTP, FTP, WebDAV, NFS)</li>
+      <li>Coloured tags on files and folders, compatible with Dolphin</li>
       <li>Follows GNOME settings and the system look; English, French, German and Italian</li>
     </ul>
     <ul xml:lang="fr">
@@ -35,6 +36,7 @@
       <li>Aperçu immédiat des images, PDF, documents Word, Excel et LibreOffice, anciens .doc et .xls compris</li>
       <li>Création directe de documents texte, Markdown, Word, Excel et LibreOffice</li>
       <li>Onglets, tri sur plusieurs critères, archives, partages réseau (SMB, SFTP, FTP, WebDAV, NFS)</li>
+      <li>Étiquettes de couleur sur les fichiers et les dossiers, compatibles avec Dolphin</li>
       <li>Suit les réglages de GNOME et l'apparence du système ; français, anglais, allemand et italien</li>
     </ul>
     <ul xml:lang="de">
@@ -42,6 +44,7 @@
       <li>Sofortige Vorschau von Bildern, PDF, Word-, Excel- und LibreOffice-Dokumenten, auch alte .doc- und .xls-Dateien</li>
       <li>Direktes Erstellen von Text-, Markdown-, Word-, Excel- und LibreOffice-Dokumenten</li>
       <li>Tabs, Sortierung nach mehreren Kriterien, Archive, Netzwerkfreigaben (SMB, SFTP, FTP, WebDAV, NFS)</li>
+      <li>Farbige Etiketten für Dateien und Ordner, kompatibel mit Dolphin</li>
       <li>Folgt den GNOME-Einstellungen und dem Aussehen des Systems; Deutsch, Englisch, Französisch und Italienisch</li>
     </ul>
     <ul xml:lang="it">
@@ -49,6 +52,7 @@
       <li>Anteprima immediata di immagini, PDF, documenti Word, Excel e LibreOffice, compresi i vecchi .doc e .xls</li>
       <li>Creazione diretta di documenti di testo, Markdown, Word, Excel e LibreOffice</li>
       <li>Schede, ordinamento su più criteri, archivi, condivisioni di rete (SMB, SFTP, FTP, WebDAV, NFS)</li>
+      <li>Etichette colorate su file e cartelle, compatibili con Dolphin</li>
       <li>Segue le impostazioni di GNOME e l'aspetto del sistema; italiano, inglese, francese e tedesco</li>
     </ul>
   </description>
@@ -95,6 +99,11 @@
     <display_length compare="ge">720</display_length>
   </requires>
   <releases>
+    <release version="1.5.0" date="2026-11-29">
+      <description>
+        <p>Coloured tags on files and folders, shown in the sidebar and on icons, with #tag search. On Linux they use the same attribute as Dolphin. Escape now cancels a pending copy or cut.</p>
+      </description>
+    </release>
     <release version="1.4.0" date="2026-11-29">
       <description>
         <p>When a pasted or moved item already exists, Arbora asks whether to replace, merge, keep both, skip or cancel.</p>

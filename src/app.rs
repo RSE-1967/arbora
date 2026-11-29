@@ -31,7 +31,7 @@ use crate::settings::{self, Settings};
 use crate::dialog;
 use crate::sorting::{SortBy, SortChain};
 use crate::archive;
-use crate::{apps, favorites, network, ops, sharepoint};
+use crate::{apps, favorites, network, ops, sharepoint, tags};
 
 // Disques SharePoint : fenêtres et suivi des montages (src/app/sharepoint_ui.rs)
 mod sharepoint_ui;
@@ -200,6 +200,24 @@ struct CompressDialog {
     format: archive::Format,
 }
 
+/// Une ligne du dialogue « Étiquettes » : 0 aucun élément, 1 certains, 2 tous
+struct TagRow {
+    name: String,
+    color: u8,
+    before: u8,
+    now: u8,
+}
+
+/// Dialogue « Étiquettes… » d'un ou de plusieurs éléments
+struct TagDialog {
+    paths: Vec<PathBuf>,
+    rows: Vec<TagRow>,
+    /// Nouvelle étiquette en cours de saisie, et sa couleur
+    new_name: String,
+    new_color: u8,
+    focus: bool,
+}
+
 /// Travail d'archive en cours (compression, extraction) : son résultat est l'élément créé
 /// Créateur de l'application (fenêtre « À propos », métadonnées)
 pub const AUTHOR: &str = "Roberto Segalla (RSE)";
@@ -272,6 +290,12 @@ enum Action {
     AddBookmark(PathBuf),
     DeleteNow(PathBuf),
     ToggleStar(PathBuf),
+    /// Dialogue des étiquettes des éléments ciblés
+    EditTags(PathBuf),
+    /// Éléments déposés sur une étiquette de la barre latérale
+    AddTag(Vec<PathBuf>, String),
+    TagColor(String, u8),
+    DeleteTag(String),
     Click(PathBuf, bool, bool),
     Context(PathBuf),
     SelectAll,
@@ -567,6 +591,9 @@ pub struct FileManager {
     open_dialog: Option<OpenDialog>,
     props: Option<PropsDialog>,
     compress: Option<CompressDialog>,
+    tag_dialog: Option<TagDialog>,
+    /// « Supprimer l'étiquette … ? » (barre latérale)
+    confirm_tag_delete: Option<String>,
     /// Compressions et extractions en cours
     tasks: Vec<BgTask>,
     /// Double clic sur une archive : question « Extraire ? »
@@ -723,6 +750,8 @@ impl FileManager {
         let (sp_tx, sp_rx) = mpsc::channel();
         let mut icons = Icons::new(glyphs);
         icons.load_theme(default_icon_theme(desktop), ctx);
+        // Index des étiquettes, chargé avant la lecture du premier dossier
+        tags::init(dirs::data_dir().map(|d| d.join(crate::desktop::APP_DIR).join("etiquettes")));
         if let Some(t) = fs_ops::trash_files_dir() {
             let _ = fs::create_dir_all(t);
         }
@@ -805,6 +834,8 @@ impl FileManager {
             open_dialog: None,
             props: None,
             compress: None,
+            tag_dialog: None,
+            confirm_tag_delete: None,
             tasks: Vec::new(),
             archive_ask: None,
             jobs: Vec::new(),
@@ -873,7 +904,7 @@ impl FileManager {
     // -----------------------------------------------------------------------
 
     fn is_virtual(&self) -> bool {
-        self.current == recent_path() || self.current == starred_path() || self.current == network_path()
+        self.current == recent_path() || self.current == starred_path() || self.current == network_path() || tags::is_tag_path(&self.current)
     }
 
     /// Connexion à un partage réseau, dans un fil séparé (gio peut attendre le serveur)
@@ -937,6 +968,25 @@ impl FileManager {
         if matches_virtual(&self.current) {
             self.watch.set(None);
         }
+        if let Some(name) = tags::tag_of_path(&self.current) {
+            // Tout ce qui porte l'étiquette, d'après l'index ; chaque élément est relu,
+            // ceux qui ne l'ont plus sont écartés
+            self.entries = tags::find(&name)
+                .iter()
+                .filter_map(|p| {
+                    let e = fs_ops::entry_for(p);
+                    if e.is_none() {
+                        tags::forget_known(p);
+                    }
+                    e
+                })
+                .filter(|e| e.tags.iter().any(|t| tags::matches(t, &name)))
+                .collect();
+            self.load_error = None;
+            self.sort_entries();
+            self.refresh_preview();
+            return;
+        }
         if self.current == starred_path() {
             self.entries = self.favorites.iter().filter_map(|p| fs_ops::entry_for(p)).collect();
             self.load_error = None;
@@ -971,6 +1021,7 @@ impl FileManager {
                     child_count: None,
                     modified: None,
                     kind: FileKind::Folder,
+                    tags: Vec::new(),
                 });
                 e.key = crate::natural::sort_key(&d.name);
                 e.name = d.name.clone();
@@ -990,6 +1041,7 @@ impl FileManager {
                     child_count: None,
                     modified: None,
                     kind: FileKind::Folder,
+                    tags: Vec::new(),
                 });
             }
             self.load_error = None;
@@ -1636,6 +1688,150 @@ impl FileManager {
         }
     }
 
+    /// Étiquettes changées : les pastilles et la vue par étiquette sont relues
+    fn after_tags_change(&mut self) {
+        self.soft_reload = true;
+        self.reload();
+    }
+
+    /// Dialogue « Étiquettes » : une case par étiquette connue (cochée si tous les
+    /// éléments l'ont, à moitié si certains seulement), et une ligne pour en créer une
+    fn tags_ui(&mut self, ctx: &egui::Context) {
+        let Some(mut d) = self.tag_dialog.take() else { return };
+        let heading = if d.paths.len() == 1 {
+            tf!("Étiquettes de « {} »", short_middle(&name_of(&d.paths[0]), 36))
+        } else {
+            tf!("Étiquettes de {} éléments", d.paths.len())
+        };
+        let mut add = false;
+        let answer = dialog::alert(
+            ctx,
+            &self.palette,
+            &dialog::Alert {
+                id: "etiquettes",
+                heading: &heading,
+                body: "",
+                buttons: &[(t!("Annuler"), dialog::Look::Normal), (t!("Appliquer"), dialog::Look::Suggested)],
+                cancel: 0,
+                default: Some(1),
+            },
+            |ui| {
+                if d.rows.is_empty() {
+                    ui.label(RichText::new(t!("Aucune étiquette pour l'instant. Créez la première ci-dessous.")).weak());
+                }
+                egui::ScrollArea::vertical().max_height(260.0).auto_shrink([false, true]).show(ui, |ui| {
+                    for r in &mut d.rows {
+                        ui.horizontal(|ui| {
+                            let mut on = r.now == 2;
+                            let cb = ui.add(egui::Checkbox::new(&mut on, "").indeterminate(r.now == 1));
+                            if cb.clicked() {
+                                r.now = if r.now == 2 { 0 } else { 2 };
+                            }
+                            let (dot, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                            paint_tag_dot(ui, dot.center(), 5.5, r.color);
+                            let l = ui.add(egui::Label::new(&r.name).sense(Sense::click()));
+                            if l.clicked() {
+                                r.now = if r.now == 2 { 0 } else { 2 };
+                            }
+                        });
+                    }
+                });
+                ui.add_space(8.0);
+                ui.label(t!("Nouvelle étiquette (« Cours/1re » pour ranger sous « Cours ») :"));
+                dialog::entry(ui, &mut d.new_name, &mut d.focus, t!("Nom de l'étiquette"));
+                ui.horizontal(|ui| {
+                    color_choice(ui, &mut d.new_color);
+                    if ui.button(t!("Ajouter")).clicked() {
+                        add = true;
+                    }
+                });
+                ui.add_space(4.0);
+            },
+        );
+        // Nouvelle étiquette : ajoutée cochée, au bouton « Ajouter » ou à la validation
+        if add || answer == Some(1) {
+            if let Some(name) = tags::clean_name(&d.new_name) {
+                tags::set_color(&name, d.new_color);
+                if let Some(r) = d.rows.iter_mut().find(|r| tags::same(&r.name, &name)) {
+                    r.now = 2;
+                    r.color = d.new_color;
+                } else {
+                    d.rows.push(TagRow { name, color: d.new_color, before: 0, now: 2 });
+                }
+                d.new_name.clear();
+                d.new_color = 0;
+            }
+        }
+        match answer {
+            Some(1) => {
+                let mut errors = 0;
+                for p in &d.paths {
+                    let cur = tags::read(p);
+                    let mut next: Vec<String> = cur
+                        .iter()
+                        .filter(|t| !d.rows.iter().any(|r| r.now == 0 && tags::same(&r.name, t)))
+                        .cloned()
+                        .collect();
+                    for r in d.rows.iter().filter(|r| r.now == 2) {
+                        if !next.iter().any(|t| tags::same(t, &r.name)) {
+                            next.push(r.name.clone());
+                        }
+                    }
+                    if next != cur {
+                        if let Err(e) = tags::write(p, &next) {
+                            errors += 1;
+                            self.error(tf!("Impossible d'étiqueter « {} » : {}", name_of(p), e));
+                        }
+                    }
+                }
+                if errors == 0 && d.rows.iter().any(|r| r.now != r.before) {
+                    self.info(t!("Étiquettes enregistrées"));
+                }
+                self.after_tags_change();
+            }
+            Some(_) => {}
+            None => self.tag_dialog = Some(d),
+        }
+    }
+
+    /// Confirmation avant de retirer une étiquette de tous les éléments connus
+    fn confirm_tag_delete_ui(&mut self, ctx: &egui::Context) {
+        let Some(name) = self.confirm_tag_delete.clone() else { return };
+        let n = tags::find(&name).len();
+        let heading = tf!("Supprimer l'étiquette « {} » ?", short_middle(&name, 36));
+        let body = tf!("Elle sera retirée de {} éléments. Les fichiers eux-mêmes ne changent pas.", n);
+        let answer = dialog::alert(
+            ctx,
+            &self.palette,
+            &dialog::Alert {
+                id: "supprimer_etiquette",
+                heading: &heading,
+                body: &body,
+                buttons: &[(t!("Annuler"), dialog::Look::Normal), (t!("Supprimer"), dialog::Look::Destructive)],
+                cancel: 0,
+                default: None,
+            },
+            |_| {},
+        );
+        if answer.is_none() {
+            return;
+        }
+        self.confirm_tag_delete = None;
+        if answer == Some(1) {
+            let (done, errors) = tags::delete(&name);
+            for e in errors {
+                self.error(e);
+            }
+            self.info(tf!("Étiquette « {} » supprimée ({} éléments)", name, done));
+            if tags::tag_of_path(&self.current).map_or(false, |c| tags::same(&c, &name)) {
+                if let Some(h) = dirs::home_dir() {
+                    self.navigate(h);
+                }
+            }
+            self.after_tags_change();
+        }
+    }
+
     fn compress_ui(&mut self, ctx: &egui::Context) {
         self.poll_tasks();
         self.sp_poll();
@@ -1783,15 +1979,27 @@ impl FileManager {
     }
 
     fn visible(&self) -> Vec<usize> {
-        // La recherche ignore majuscules et accents, sans allocation par fichier
-        let q = crate::natural::sort_key(self.search.trim());
-        if q.is_empty() {
+        // La recherche ignore majuscules et accents, sans allocation par fichier.
+        // Un mot commençant par « # » cherche une étiquette : « #examens 2026 ».
+        let raw = self.search.trim();
+        let tag_terms: Vec<String> = raw
+            .split_whitespace()
+            .filter_map(|w| w.strip_prefix('#'))
+            .filter(|w| !w.is_empty())
+            .map(crate::natural::sort_key)
+            .collect();
+        let words: Vec<&str> = raw.split_whitespace().filter(|w| !w.starts_with('#')).collect();
+        let q = crate::natural::sort_key(&words.join(" "));
+        if q.is_empty() && tag_terms.is_empty() {
             return (0..self.entries.len()).collect();
         }
         self.entries
             .iter()
             .enumerate()
-            .filter(|(_, e)| e.key.contains(&q))
+            .filter(|(_, e)| q.is_empty() || e.key.contains(&q))
+            .filter(|(_, e)| {
+                tag_terms.iter().all(|w| e.tags.iter().any(|t| crate::natural::sort_key(t).contains(w.as_str())))
+            })
             .map(|(i, _)| i)
             .collect()
     }
@@ -2190,6 +2398,7 @@ impl FileManager {
                 let mut changed = false;
                 for (s, d) in &r.done {
                     changed |= favorites::moved(&mut self.favorites, s, d);
+                    tags::moved(s, d);
                 }
                 if changed {
                     let _ = favorites::save(&self.favorites);
@@ -2241,6 +2450,7 @@ impl FileManager {
                     if favorites::moved(&mut self.favorites, &b, &a) {
                         let _ = favorites::save(&self.favorites);
                     }
+                    tags::moved(&b, &a);
                     self.reload();
                     self.select_if_present(a);
                 }
@@ -2698,6 +2908,32 @@ impl FileManager {
                 Err(e) => self.error(tf!("Impossible d'ajouter le signet : {}", e)),
             },
             Action::DeleteNow(p) => self.confirm_delete = Some(self.targets(&p)),
+            Action::EditTags(p) => {
+                let paths = self.targets(&p);
+                self.tag_dialog = Some(tag_dialog_for(paths));
+            }
+            Action::AddTag(paths, name) => {
+                let mut done = 0;
+                for p in &paths {
+                    let mut cur = tags::read(p);
+                    if cur.iter().any(|t| tags::same(t, &name)) {
+                        continue;
+                    }
+                    cur.push(name.clone());
+                    match tags::write(p, &cur) {
+                        Ok(()) => done += 1,
+                        Err(e) => self.error(tf!("Impossible d'étiqueter « {} » : {}", name_of(p), e)),
+                    }
+                }
+                if done == 1 {
+                    self.info(tf!("« {} » : étiquette « {} » ajoutée", name_of(&paths[0]), name));
+                } else if done > 1 {
+                    self.info(tf!("Étiquette « {} » ajoutée à {} éléments", name, done));
+                }
+                self.after_tags_change();
+            }
+            Action::TagColor(name, c) => tags::set_color(&name, c),
+            Action::DeleteTag(name) => self.confirm_tag_delete = Some(name),
             Action::ToggleStar(p) => {
                 // Tous favoris : on les retire ; sinon on ajoute ceux qui manquent
                 let paths = self.targets(&p);
@@ -2922,6 +3158,8 @@ impl FileManager {
             self.new_dialog.is_some()
                 || self.rename.is_some()
                 || self.conflicts.is_some()
+                || self.tag_dialog.is_some()
+                || self.confirm_tag_delete.is_some()
                 || self.confirm_delete.is_some()
                 || self.cred_dialog.is_some()
                 || self.connect.is_some()
@@ -2943,6 +3181,8 @@ impl FileManager {
                 self.open_dialog = None;
                 self.props = None;
                 self.compress = None;
+                self.tag_dialog = None;
+                self.confirm_tag_delete = None;
                 self.pick = None;
                 self.bm_rename = None;
                 self.confirm_empty = false;
@@ -3399,6 +3639,9 @@ impl FileManager {
     }
 
     fn crumbs(&self) -> Vec<(String, PathBuf)> {
+        if let Some(name) = tags::tag_of_path(&self.current) {
+            return vec![(name, self.current.clone())];
+        }
         if self.current == recent_path() {
             return vec![(t!("Récents").into(), recent_path())];
         }
@@ -3548,6 +3791,7 @@ impl FileManager {
         let current = self.current.clone();
         let icons = &self.icons;
         let items = &self.side_items.1;
+        let tag_defs = tags::defs();
         let dragged = self.dragging.as_ref();
         let mut target = None;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -3600,6 +3844,45 @@ impl FileManager {
                     actions.push(Action::NewTab(item.path.clone()));
                 }
                 resp.context_menu(|ui| side_menu(ui, item, actions));
+            }
+            // Étiquettes : un clic affiche tout ce qui la porte ; déposer des éléments
+            // dessus les étiquette
+            if !tag_defs.is_empty() {
+                ui.add_space(4.0);
+                ui.separator();
+                ui.add_space(2.0);
+                ui.label(RichText::new(t!("Étiquettes")).weak().size(body * 0.9));
+                ui.add_space(2.0);
+            }
+            for def in &tag_defs {
+                let path = tags::tag_path(&def.name);
+                let selected = current == path;
+                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), (body * 2.6).max(36.0)), ITEM_SENSE);
+                if selected {
+                    ui.painter().rect_filled(rect, pal.radius, pal.selection_bg());
+                } else if resp.hovered() {
+                    ui.painter().rect_filled(rect, pal.radius, ui.visuals().widgets.hovered.weak_bg_fill);
+                }
+                let color = if selected { pal.selection_fg() } else { ui.visuals().text_color() };
+                paint_tag_dot(ui, pos2(rect.left() + 20.0, rect.center().y), 6.0, def.color);
+                ui.painter().with_clip_rect(rect).text(
+                    pos2(rect.left() + 44.0, rect.center().y),
+                    Align2::LEFT_CENTER,
+                    &def.name,
+                    FontId::proportional(body),
+                    color,
+                );
+                if dragged.is_some() && ui.rect_contains_pointer(rect) {
+                    paint_drop(ui, rect);
+                    target = Some(path.clone());
+                }
+                if resp.clicked() {
+                    actions.push(Action::Navigate(path.clone()));
+                }
+                if resp.middle_clicked() {
+                    actions.push(Action::NewTab(path));
+                }
+                resp.context_menu(|ui| tag_side_menu(ui, def, actions));
             }
         });
         if target.is_some() {
@@ -3813,6 +4096,8 @@ impl FileManager {
                 t!("Aucun fichier récent")
             } else if self.current == starred_path() {
                 t!("Aucun favori\nClic droit sur un fichier, puis « Ajouter aux favoris »")
+            } else if tags::is_tag_path(&self.current) {
+                t!("Aucun élément avec cette étiquette")
             } else if self.current == network_path() {
                 if self.net_rx.is_some() {
                     t!("Recherche des ordinateurs du réseau…")
@@ -4542,6 +4827,7 @@ impl FileManager {
                     if favorites::moved(&mut self.favorites, &d.path, &target) {
                         let _ = favorites::save(&self.favorites);
                     }
+                    tags::moved(&d.path, &target);
                     self.push_undo(ops::Undo::Rename(d.path.clone(), target.clone()));
                     self.selected = None;
                     self.reload();
@@ -4953,6 +5239,9 @@ impl eframe::App for FileManager {
         self.new_dialog_ui(ctx);
         self.rename_ui(ctx);
         self.conflicts_ui(ctx);
+        self.tags_ui(ctx);
+        self.confirm_tag_delete_ui(ctx);
+        tags::save_if_dirty();
         self.confirm_ui(ctx);
         self.cred_ui(ctx);
         self.connect_ui(ctx);
@@ -5023,6 +5312,7 @@ impl FileManager {
                             child_count: None,
                             modified: None,
                             kind: FileKind::Folder,
+                            tags: Vec::new(),
                         });
                     }
                 }
@@ -5878,7 +6168,11 @@ impl FileManager {
         let (released, pos, copy) = ctx.input(|i| (i.pointer.any_released(), i.pointer.hover_pos(), i.modifiers.command));
         if let Some(d) = self.dragging.clone() {
             if released || !ctx.input(|i| i.pointer.any_down()) {
-                if let Some(t) = self.drop_target.take() {
+                if let Some(name) = self.drop_target.as_deref().and_then(tags::tag_of_path) {
+                    // Déposé sur une étiquette : on étiquette, rien ne bouge
+                    self.drop_target = None;
+                    actions.push(Action::AddTag(d.clone(), name));
+                } else if let Some(t) = self.drop_target.take() {
                     let kind = if copy || !d.iter().all(|s| same_device(s, &t)) { ops::OpKind::Copy } else { ops::OpKind::Move };
                     actions.push(Action::Transfer(kind, d, t));
                 }
@@ -6097,6 +6391,117 @@ enum Clipped {
     Cut,
 }
 
+/// Couleurs des étiquettes, dans l'ordre du Finder (palette de GNOME).
+/// 0 : sans couleur.
+fn tag_color(c: u8) -> Option<Color32> {
+    Some(match c {
+        1 => Color32::from_rgb(0x9a, 0x99, 0x96),
+        2 => Color32::from_rgb(0x33, 0xd1, 0x7a),
+        3 => Color32::from_rgb(0x91, 0x41, 0xac),
+        4 => Color32::from_rgb(0x35, 0x84, 0xe4),
+        5 => Color32::from_rgb(0xf6, 0xd3, 0x2d),
+        6 => Color32::from_rgb(0xe0, 0x1b, 0x24),
+        7 => Color32::from_rgb(0xff, 0x78, 0x00),
+        _ => return None,
+    })
+}
+
+fn tag_color_name(c: u8) -> &'static str {
+    match c {
+        1 => t!("Gris"),
+        2 => t!("Vert"),
+        3 => t!("Violet"),
+        4 => t!("Bleu"),
+        5 => t!("Jaune"),
+        6 => t!("Rouge"),
+        7 => t!("Orange"),
+        _ => t!("Sans couleur"),
+    }
+}
+
+/// Une pastille d'étiquette : pleine si elle a une couleur, cerclée sinon
+fn paint_tag_dot(ui: &egui::Ui, c: Pos2, r: f32, color: u8) {
+    let v = ui.visuals();
+    ui.painter().circle_filled(c, r + 1.2, v.panel_fill);
+    match tag_color(color) {
+        Some(col) => {
+            ui.painter().circle_filled(c, r, col);
+        }
+        None => {
+            ui.painter().circle_stroke(c, r - 0.6, egui::Stroke::new(1.2_f32, v.text_color()));
+        }
+    }
+}
+
+/// Pastilles des étiquettes en bas à gauche de l'icône (trois au plus, qui se
+/// chevauchent comme dans le Finder). La pastille de copie reste en bas à droite.
+fn paint_tag_dots(ui: &egui::Ui, icon: Rect, names: &[String]) {
+    if names.is_empty() {
+        return;
+    }
+    let r = (icon.width() * 0.14).clamp(3.5, 7.0);
+    let mut x = icon.left() + r;
+    let y = icon.bottom() - r;
+    for n in names.iter().take(3) {
+        paint_tag_dot(ui, pos2(x, y), r, tags::color_of(n));
+        x += r * 1.3;
+    }
+}
+
+/// Choix de couleur : une pastille cliquable par couleur
+fn color_choice(ui: &mut egui::Ui, color: &mut u8) {
+    for c in 0..tags::COLORS {
+        let (rect, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
+        if *color == c {
+            ui.painter().circle_stroke(rect.center(), 10.0, egui::Stroke::new(2.0_f32, ui.visuals().selection.bg_fill));
+        }
+        paint_tag_dot(ui, rect.center(), 7.0, c);
+        if resp.on_hover_text(tag_color_name(c)).clicked() {
+            *color = c;
+        }
+    }
+}
+
+/// Dialogue des étiquettes : état de départ de chaque étiquette connue
+fn tag_dialog_for(paths: Vec<PathBuf>) -> TagDialog {
+    let current: Vec<Vec<String>> = paths.iter().map(|p| tags::read(p)).collect();
+    let rows = tags::defs()
+        .into_iter()
+        .map(|d| {
+            let n = current.iter().filter(|v| v.iter().any(|t| tags::same(t, &d.name))).count();
+            let before = if n == 0 { 0 } else if n == paths.len() { 2 } else { 1 };
+            TagRow { name: d.name, color: d.color, before, now: before }
+        })
+        .collect();
+    TagDialog { paths, rows, new_name: String::new(), new_color: 0, focus: true }
+}
+
+/// Menu d'une étiquette de la barre latérale : ouvrir, couleur, supprimer
+fn tag_side_menu(ui: &mut egui::Ui, def: &tags::TagDef, actions: &mut Vec<Action>) {
+    menu_style(ui);
+    let p = tags::tag_path(&def.name);
+    if mitem(ui, t!("Ouvrir"), "", true) {
+        actions.push(Action::Navigate(p.clone()));
+    }
+    if mitem(ui, t!("Ouvrir dans un nouvel onglet"), "", true) {
+        actions.push(Action::NewTab(p));
+    }
+    msep(ui);
+    ui.horizontal(|ui| {
+        ui.add_space(8.0);
+        let mut c = def.color;
+        color_choice(ui, &mut c);
+        if c != def.color {
+            actions.push(Action::TagColor(def.name.clone(), c));
+            ui.close_menu();
+        }
+    });
+    msep(ui);
+    if mitem(ui, t!("Supprimer l'étiquette…"), "", true) {
+        actions.push(Action::DeleteTag(def.name.clone()));
+    }
+}
+
 /// Pastille sur l'icône d'un élément copié (Ctrl+C) ou coupé (Ctrl+X)
 fn paint_clip_emblem(icons: &Icons, ui: &egui::Ui, icon: Rect, clip: Clipped) {
     let (name, glyph) = match clip {
@@ -6131,6 +6536,7 @@ fn paint_row(ui: &egui::Ui, rect: Rect, e: &Entry, sel: bool, hovered: bool, sho
     let icon_rect = Rect::from_center_size(pos2(rect.left() + 14.0 + row.icon_size / 2.0, cy), vec2(row.icon_size, row.icon_size));
     row.icons.paint_entry(ui, icon_rect, &e.path, e.kind, row.icon.as_deref(), icon_tint(clip, e.hidden));
     paint_clip_emblem(row.icons, ui, icon_rect, clip);
+    paint_tag_dots(ui, icon_rect, &e.tags);
     let name_x = icon_rect.right() + 10.0;
     let name_clip = Rect::from_min_max(pos2(name_x, rect.top()), pos2(c.name_end, rect.bottom()));
     let mut name = e.name.clone();
@@ -6305,6 +6711,7 @@ fn paint_tile(
         icons.paint_entry(ui, area, &e.path, e.kind, icon.as_deref(), tint);
     }
     paint_clip_emblem(icons, ui, area.shrink(area.width() * 0.06), clip);
+    paint_tag_dots(ui, area.shrink(area.width() * 0.06), &e.tags);
     // Couleurs déjà fixées dans la mise en page du nom (tile_layout)
     painter.galley(lay.label_pos, lay.label.clone(), v.text_color());
 }
@@ -6490,26 +6897,35 @@ fn item_menu(ui: &mut egui::Ui, e: &Entry, m: &MenuInfo, actions: &mut Vec<Actio
             actions.push(Action::ExtractTo(p.clone()));
         }
     }
-    // Propositions de compression, avec le nom déjà choisi
-    ui.menu_button(t!("Compresser"), |ui| {
-        menu_style(ui);
+    // Propositions de compression, avec le nom déjà choisi. Dépliées dans le menu
+    // même, comme « Nouveau document » : un sous-menu s'ouvrait au survol par-dessus
+    // les commandes suivantes (Étiquettes, Favoris…) et empêchait de les atteindre.
+    let id = egui::Id::new("menu_compresser_deplie");
+    let open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+    if mrow(ui, t!("Compresser"), if open { "⌄" } else { "›" }, true, 0.0) {
+        ui.data_mut(|d| d.insert_temp(id, !open));
+    }
+    if open {
         let name = if m.count > 1 { t!("Archive").to_string() } else { archive::default_name(std::slice::from_ref(&p)) };
         for f in formats() {
             let label = format!("{}{}", short_middle(&name, 28), f.ext());
-            if mitem(ui, &label, "", true) {
+            if mrow(ui, &label, "", true, 20.0) {
                 actions.push(Action::CompressAs(p.clone(), *f));
                 ui.close_menu();
             }
         }
-        msep(ui);
-        if mitem(ui, t!("Autre nom ou format…"), "", true) {
+        if mrow(ui, t!("Autre nom ou format…"), "", true, 20.0) {
             actions.push(Action::Compress(p.clone()));
             ui.close_menu();
         }
-    });
+        ui.add_space(2.0);
+    }
     let star = if m.starred { t!("Retirer des favoris") } else { t!("Ajouter aux favoris") };
     if mitem(ui, star, "", true) {
         actions.push(Action::ToggleStar(p.clone()));
+    }
+    if mitem(ui, t!("Étiquettes…"), "", true) {
+        actions.push(Action::EditTags(p.clone()));
     }
     if e.is_dir && single && mitem(ui, t!("Ajouter aux signets"), t!("Ctrl+D"), true) {
         actions.push(Action::AddBookmark(p.clone()));
@@ -6672,6 +7088,9 @@ fn paint_drop(ui: &egui::Ui, rect: Rect) {
 
 /// Titre d'onglet : nom du dossier, ou nom de l'emplacement spécial
 fn tab_title(p: &Path) -> String {
+    if let Some(name) = tags::tag_of_path(p) {
+        return name;
+    }
     if *p == recent_path() {
         return t!("Récents").into();
     }
@@ -6819,6 +7238,7 @@ fn paint_col_row(ui: &egui::Ui, rect: Rect, e: &Entry, mark: ColMark, hovered: b
     let icon_rect = Rect::from_center_size(pos2(rect.left() + 12.0 + look.icon_size / 2.0, cy), Vec2::splat(look.icon_size));
     look.icons.paint_entry(ui, icon_rect, &e.path, e.kind, look.icon, icon_tint(clip, e.hidden));
     paint_clip_emblem(look.icons, ui, icon_rect, clip);
+    paint_tag_dots(ui, icon_rect, &e.tags);
     let x = icon_rect.right() + 8.0;
     let right = if e.is_dir { rect.right() - 24.0 } else { rect.right() - 8.0 };
     // Une seule ligne, coupée par « … » : la mise en page est mise en cache par egui
@@ -6873,7 +7293,7 @@ fn column_clicks(resp: &egui::Response, e: &Entry, dir: &Path, is_last: bool, si
 }
 
 fn matches_virtual(p: &Path) -> bool {
-    p == recent_path() || p == starred_path() || p == network_path()
+    p == recent_path() || p == starred_path() || p == network_path() || tags::is_tag_path(p)
 }
 
 fn server_id() -> egui::Id {
@@ -7155,7 +7575,9 @@ fn path_bar(
         let resp = if i == 0 {
             // Les libellés sont traduits : on compare avec la traduction
             let l = label.as_str();
-            let name = if l == "Dossier personnel" {
+            let name = if tags::is_tag_path(&path) {
+                "tag-symbolic"
+            } else if l == "Dossier personnel" {
                 "user-home-symbolic"
             } else if l == "Corbeille" {
                 "user-trash-symbolic"

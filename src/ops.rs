@@ -73,6 +73,8 @@ pub fn copy_progress(src: &Path, dst: &Path, progress: &AtomicU64, cancel: &Atom
     }
     if meta.is_dir() {
         fs::create_dir_all(dst)?;
+        // Les étiquettes suivent la copie (fs::copy ne recopie pas les attributs)
+        crate::tags::copy(src, dst);
         for e in fs::read_dir(src)? {
             let e = e?;
             copy_progress(&e.path(), &dst.join(e.file_name()), progress, cancel)?;
@@ -99,6 +101,8 @@ pub fn copy_progress(src: &Path, dst: &Path, progress: &AtomicU64, cancel: &Atom
     if let Ok(t) = meta.modified() {
         let _ = output.set_modified(t);
     }
+    drop(output);
+    crate::tags::copy(src, dst);
     Ok(())
 }
 

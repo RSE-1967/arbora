@@ -381,6 +381,40 @@ Sous Linux, les connexions passent par l'outil `gio` de GNOME : ce sont les mêm
 dans Nautilus. Sous Windows, seuls les partages SMB sont pris en charge (`net use`) ;
 ils s'ouvrent par leur chemin `\\serveur\partage`.
 
+### Étiquettes
+
+Une étiquette range un fichier ou un dossier par thème, où qu'il se trouve. Clic droit,
+puis « Étiquettes… » : on coche les étiquettes voulues, ou on en crée une avec sa
+couleur. Avec plusieurs éléments sélectionnés, une case à moitié cochée signifie que
+certains seulement ont l'étiquette ; on peut la laisser ainsi. Un nom comme
+« Cours/1re année » range l'étiquette sous « Cours » : cliquer sur « Cours » montre
+aussi tout ce qui est étiqueté « Cours/1re année ».
+
+Les étiquettes apparaissent dans la barre latérale. Un clic montre tout ce qui porte
+l'étiquette, dans tous les dossiers. Déposer des fichiers sur une étiquette les
+étiquette sans les déplacer. Le clic droit change la couleur ou supprime l'étiquette
+de tous les éléments. Sur les icônes, des pastilles de couleur montrent les étiquettes
+(trois au plus). Dans la recherche, `#examens` ne garde que les éléments étiquetés
+ainsi, et `#examens 2026` cherche en plus « 2026 » dans le nom.
+
+Où sont-elles enregistrées ? Avec le fichier lui-même, pour qu'elles le suivent :
+
+- sous Linux, dans l'attribut étendu `user.xdg.tags`, celui de Dolphin (KDE). Les
+  étiquettes posées dans Dolphin apparaissent dans Arbora, et inversement ;
+- sous Windows, dans un flux NTFS du même nom, avec le même contenu.
+
+Sur un support qui ne garde pas ces informations (clé USB en FAT ou exFAT, disque
+SharePoint, macOS pour l'instant), elles restent dans l'index d'Arbora
+(`~/.local/share/arbora/etiquettes`) : elles sont alors personnelles et rien n'est
+écrit sur le disque partagé. Cet index retient aussi les éléments étiquetés déjà
+ouverts dans Arbora, ce qui rend la vue par étiquette immédiate. Un fichier étiqueté
+par un autre programme dans un dossier jamais ouvert n'y apparaît qu'une fois ce
+dossier ouvert dans Arbora.
+
+Les étiquettes suivent les copies, déplacements et renommages faits dans Arbora. Un
+programme qui enregistre un fichier en le remplaçant par un nouveau peut les effacer ;
+un service de synchronisation (kDrive, Dropbox…) ne les transmet en général pas.
+
 ### Disques SharePoint (Microsoft 365)
 
 Un site SharePoint de l'école s'ouvre comme un dossier ordinaire, en lecture et en
@@ -616,6 +650,9 @@ FICHIERS_DEBUG=1 ./Arbora-x86_64.AppImage
   sait que recevoir). Sous Wayland, un fichier déposé depuis l'extérieur va dans le
   dossier affiché, pas dans le sous-dossier survolé.
 - Pas de « Rétablir » (Ctrl+Maj+Z) après une annulation.
+- Étiquettes : pas encore lues ni écrites dans le format du Finder (macOS), pas de
+  colonne « Étiquettes » dans la vue en liste. La vue par étiquette ne montre que les
+  éléments déjà vus par Arbora.
 - « Ouvrir dans une nouvelle fenêtre » lance une deuxième instance d'Arbora : les
   deux fenêtres ne partagent ni le presse-papiers interne ni l'historique d'annulation.
 - La mise à jour automatique voit les fichiers ajoutés, retirés ou renommés, mais pas
