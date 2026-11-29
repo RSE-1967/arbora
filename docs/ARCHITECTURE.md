@@ -372,6 +372,17 @@ ceux qui n'ont plus l'étiquette. `ops::copy_progress` appelle `tags::copy` apr�
 fichier et dossier copié (`fs::copy` ne recopie pas les attributs) ; renommages et
 déplacements appellent `tags::moved`, comme pour les favoris.
 
+Renommer, fusionner et supprimer passent par `tags::TagOp`. `indexed` donne tout de
+suite les éléments connus ; `scan` parcourt en plus les dossiers retenus (lignes `R`
+de l'index), dans un fil, sans suivre les liens. `apply` change les éléments dans un fil
+(`TagJob` dans `app.rs`, affiché dans le panneau des opérations) et renvoie leurs
+étiquettes d'avant ; `finish` met ensuite la liste des étiquettes à jour. Ctrl+Z passe
+par `ops::Undo::Tags` : `tags::undo` réécrit les étiquettes d'avant et remet la liste
+(`Snapshot`). Les étiquettes masquées (lignes `H`) restent sur les fichiers ;
+`visible_defs` les écarte de la barre latérale, du dialogue et des pastilles. La fenêtre
+« Gérer les étiquettes » est une suite d'étapes (`MgrStep` : liste, nouveau nom,
+vérification).
+
 ### Vue en colonnes
 
 `ViewMode::Columns`, dessinée par `columns_view`. Les colonnes vont de `col_root`

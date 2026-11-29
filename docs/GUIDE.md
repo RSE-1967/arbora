@@ -391,9 +391,10 @@ certains seulement ont l'étiquette ; on peut la laisser ainsi. Un nom comme
 aussi tout ce qui est étiqueté « Cours/1re année ».
 
 Les étiquettes apparaissent dans la barre latérale. Un clic montre tout ce qui porte
-l'étiquette, dans tous les dossiers. Déposer des fichiers sur une étiquette les
-étiquette sans les déplacer. Le clic droit change la couleur ou supprime l'étiquette
-de tous les éléments. Sur les icônes, des pastilles de couleur montrent les étiquettes
+l'étiquette, dans tous les dossiers ; « Sans filtre », en tête de la liste, ramène au
+dossier ouvert avant. Déposer des fichiers sur une étiquette les
+étiquette sans les déplacer. Le clic droit sur une étiquette change sa couleur, la
+renomme, la masque ou la supprime. Sur les icônes, des pastilles de couleur montrent les étiquettes
 (trois au plus). Dans la recherche, `#examens` ne garde que les éléments étiquetés
 ainsi, et `#examens 2026` cherche en plus « 2026 » dans le nom.
 
@@ -410,6 +411,24 @@ SharePoint, macOS pour l'instant), elles restent dans l'index d'Arbora
 ouverts dans Arbora, ce qui rend la vue par étiquette immédiate. Un fichier étiqueté
 par un autre programme dans un dossier jamais ouvert n'y apparaît qu'une fois ce
 dossier ouvert dans Arbora.
+
+**Gérer les étiquettes** (menu principal, clic droit sur une étiquette, ou Préférences) liste toutes
+les étiquettes avec le nombre d'éléments connus. Pour chacune :
+
+- **Renommer ou fusionner** : si le nouveau nom existe déjà, les deux étiquettes n'en
+  font plus qu'une. Les sous-étiquettes suivent (« Cours/1re » devient « École/1re »).
+- **Supprimer** : l'étiquette est retirée des éléments, qui ne changent pas autrement.
+- **Masquer** : l'étiquette disparaît de la barre latérale, du dialogue et des
+  pastilles, mais reste sur les fichiers (pratique pour celles posées par Dolphin).
+  La poser de nouveau sur un élément, par le clic droit, la rend visible.
+
+Avant de renommer ou de supprimer, Arbora montre les éléments trouvés dans son index.
+« Chercher » parcourt en plus les dossiers de la liste (« Ajouter le dossier affiché »),
+pour trouver les fichiers jamais ouverts dans Arbora ; la liste est retenue. On peut
+décocher des éléments. Le travail se fait en arrière-plan, avec une barre de progression
+et un bouton Annuler, et **Ctrl+Z** remet les étiquettes d'avant sur les mêmes éléments.
+Les étiquettes gardées dans l'index (clé USB, SharePoint) changent même si le disque
+n'est pas branché.
 
 Les étiquettes suivent les copies, déplacements et renommages faits dans Arbora. Un
 programme qui enregistre un fichier en le remplaçant par un nouveau peut les effacer ;

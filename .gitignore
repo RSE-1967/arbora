@@ -16,3 +16,8 @@ Thumbs.db
 *.log
 rclone.conf
 .env
+# Étiquettes : index, règles et analyses personnelles (normalement hors du projet)
+etiquettes
+etiquettes.tmp
+etiquettes-regles
+analyse-etiquettes.md

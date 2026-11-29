@@ -99,6 +99,11 @@
     <display_length compare="ge">720</display_length>
   </requires>
   <releases>
+    <release version="1.6.0" date="2026-11-29">
+      <description>
+        <p>Manage tags: rename, merge, hide or delete a tag on all files that carry it, including files never opened in Arbora, with progress, cancel and undo (Ctrl+Z).</p>
+      </description>
+    </release>
     <release version="1.5.0" date="2026-11-29">
       <description>
         <p>Coloured tags on files and folders, shown in the sidebar and on icons, with #tag search. On Linux they use the same attribute as Dolphin. Escape now cancels a pending copy or cut.</p>

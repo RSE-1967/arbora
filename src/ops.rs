@@ -267,6 +267,8 @@ pub enum Undo {
     /// Éléments dans la corbeille (leur chemin dans la corbeille)
     Trashed(Vec<PathBuf>),
     Created(PathBuf),
+    /// Étiquette renommée, fusionnée ou supprimée sur plusieurs éléments
+    Tags(crate::tags::TagUndo),
 }
 
 impl Undo {
@@ -277,6 +279,7 @@ impl Undo {
             Undo::Copied(v) => tf!("copie de {} élément(s)", v.len()),
             Undo::Trashed(v) => tf!("mise à la corbeille de {} élément(s)", v.len()),
             Undo::Created(_) => t!("création").into(),
+            Undo::Tags(u) => tf!("étiquettes de {} élément(s)", u.items.len()),
         }
     }
 }

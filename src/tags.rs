@@ -22,6 +22,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -288,6 +289,11 @@ struct Store {
     local: HashMap<PathBuf, Vec<String>>,
     /// Fichiers étiquetés déjà vus (attribut sur le disque), pour la vue par étiquette
     known: HashMap<PathBuf, Vec<String>>,
+    /// Étiquettes masquées : absentes de la barre latérale et du dialogue,
+    /// mais laissées sur les fichiers
+    hidden: Vec<String>,
+    /// Dossiers parcourus en plus de l'index pour renommer ou supprimer
+    roots: Vec<PathBuf>,
     /// Changement de `known` pas encore écrit (on regroupe les écritures)
     dirty: bool,
     saved: Option<Instant>,
@@ -311,6 +317,19 @@ impl Store {
                         self.define(&name, Some(color));
                     }
                 }
+                "H" => {
+                    if let Some(name) = clean_name(a) {
+                        if !self.hidden.iter().any(|h| same(h, &name)) {
+                            self.hidden.push(name);
+                        }
+                    }
+                }
+                "R" if !a.is_empty() => {
+                    let p = PathBuf::from(a);
+                    if !self.roots.contains(&p) {
+                        self.roots.push(p);
+                    }
+                }
                 "L" | "K" if !a.is_empty() => {
                     let tags = parse_attr(b.as_bytes());
                     if !tags.is_empty() {
@@ -324,9 +343,20 @@ impl Store {
     }
 
     fn serialize(&self) -> String {
-        let mut s = String::from("# Étiquettes d'Arbora : D nom couleur, L étiquettes gardées ici, K fichiers vus\n");
+        let mut s = String::from(
+            "# Étiquettes d'Arbora : D nom couleur, H masquée, R dossier à parcourir, L étiquettes gardées ici, K fichiers vus\n",
+        );
         for d in &self.defs {
             s.push_str(&format!("D\t{}\t{}\n", d.name, d.color));
+        }
+        for h in &self.hidden {
+            s.push_str(&format!("H\t{h}\n"));
+        }
+        for r in &self.roots {
+            let r = r.to_string_lossy();
+            if !r.contains(['\t', '\n', '\r']) {
+                s.push_str(&format!("R\t{r}\n"));
+            }
         }
         for (kind, map) in [("L", &self.local), ("K", &self.known)] {
             let mut v: Vec<_> = map.iter().collect();
@@ -496,6 +526,14 @@ pub fn write(p: &Path, tags: &[String]) -> Result<(), String> {
                 s.local.insert(p.to_path_buf(), tags.to_vec());
             }
         }
+        // Disque débranché : les étiquettes gardées dans l'index se changent quand même
+        Err(NativeErr::Other(_)) if s.local.contains_key(p) && fs::symlink_metadata(p).is_err() => {
+            if tags.is_empty() {
+                s.local.remove(p);
+            } else {
+                s.local.insert(p.to_path_buf(), tags.to_vec());
+            }
+        }
         Err(NativeErr::Other(e)) => return Err(e.to_string()),
     }
     // Les étiquettes locales n'existent qu'ici : écrites tout de suite
@@ -554,29 +592,249 @@ pub fn set_color(name: &str, color: u8) {
     }
 }
 
-/// Retire l'étiquette de tous les éléments connus, puis de la liste.
-/// Renvoie le nombre d'éléments modifiés et les erreurs.
-pub fn delete(name: &str) -> (usize, Vec<String>) {
-    let (mut n, mut errors) = (0, Vec::new());
-    for p in find(name) {
-        let tags = read(&p);
-        let keep: Vec<String> = tags.iter().filter(|t| !same(t, name)).cloned().collect();
-        if keep.len() != tags.len() {
-            match write(&p, &keep) {
-                Ok(()) => n += 1,
-                Err(e) => errors.push(format!("{} : {e}", p.display())),
+/// Étiquettes à montrer : barre latérale, dialogue, pastilles
+pub fn visible_defs() -> Vec<TagDef> {
+    let hidden = store().hidden.clone();
+    defs().into_iter().filter(|d| !hidden.iter().any(|h| same(h, &d.name))).collect()
+}
+
+pub fn is_hidden(name: &str) -> bool {
+    store().hidden.iter().any(|h| same(h, name))
+}
+
+/// Masquer seulement : l'étiquette disparaît d'Arbora, les fichiers la gardent
+pub fn set_hidden(name: &str, hide: bool) {
+    let mut s = store();
+    s.hidden.retain(|h| !same(h, name));
+    if hide {
+        s.hidden.push(name.to_string());
+    }
+    s.save();
+}
+
+/// Nombre d'éléments connus par étiquette (clé en minuscules)
+pub fn counts() -> HashMap<String, usize> {
+    let s = store();
+    let mut c: HashMap<String, usize> = HashMap::new();
+    for tags in s.local.values().chain(s.known.values()) {
+        for t in tags {
+            *c.entry(t.to_lowercase()).or_default() += 1;
+        }
+    }
+    c
+}
+
+/// Dossiers retenus pour la recherche complète
+pub fn scan_roots() -> Vec<PathBuf> {
+    store().roots.clone()
+}
+
+pub fn set_scan_roots(v: &[PathBuf]) {
+    let mut s = store();
+    if s.roots != v {
+        s.roots = v.to_vec();
+        s.save();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Renommer, fusionner, supprimer
+// ---------------------------------------------------------------------------
+
+/// Opération sur une étiquette, appliquée à tous les éléments qui la portent
+#[derive(Clone, Debug, PartialEq)]
+pub enum TagOp {
+    Delete(String),
+    /// Renommer ; si le nouveau nom existe déjà, c'est une fusion.
+    /// Les sous-étiquettes suivent : « Cours/1re » devient « École/1re ».
+    Rename(String, String),
+}
+
+impl TagOp {
+    pub fn name(&self) -> &str {
+        match self {
+            TagOp::Delete(n) | TagOp::Rename(n, _) => n,
+        }
+    }
+
+    /// Nouveau nom d'une étiquette, ou `None` si elle disparaît
+    fn map_one(&self, t: &str) -> Option<String> {
+        match self {
+            TagOp::Delete(n) => (!same(t, n)).then(|| t.to_string()),
+            TagOp::Rename(from, to) => {
+                if same(t, from) {
+                    Some(to.clone())
+                } else if matches(t, from) {
+                    // La suite « /1re » est gardée telle quelle
+                    let rest: String = t.chars().skip(from.chars().count()).collect();
+                    Some(format!("{to}{rest}"))
+                } else {
+                    Some(t.to_string())
+                }
             }
-        } else {
-            // Plus d'étiquette sur le disque : on oublie ce fichier
-            let mut s = store();
-            s.local.remove(&p);
-            s.known.remove(&p);
+        }
+    }
+
+    /// L'opération change-t-elle ces étiquettes ?
+    pub fn concerns(&self, tags: &[String]) -> bool {
+        tags.iter().any(|t| match self {
+            TagOp::Delete(n) => same(t, n),
+            TagOp::Rename(from, _) => matches(t, from),
+        })
+    }
+
+    /// Étiquettes après l'opération, sans doublon (fusion)
+    pub fn apply_to(&self, tags: &[String]) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for t in tags.iter().filter_map(|t| self.map_one(t)) {
+            if !out.iter().any(|x| same(x, &t)) {
+                out.push(t);
+            }
+        }
+        out
+    }
+}
+
+/// Éléments concernés d'après l'index : réponse immédiate
+pub fn indexed(op: &TagOp) -> Vec<PathBuf> {
+    let s = store();
+    let mut v: Vec<PathBuf> =
+        s.local.iter().chain(s.known.iter()).filter(|(_, t)| op.concerns(t)).map(|(p, _)| p.clone()).collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
+/// Dossiers techniques qu'on ne parcourt pas
+const SKIP: &[&str] = &["node_modules", "target", "__pycache__", "venv"];
+
+/// Recherche complète (dans un fil) : l'index, puis tout ce que contiennent `roots`,
+/// sans suivre les liens symboliques. `seen` compte les éléments parcourus.
+/// Les fichiers trouvés entrent dans l'index au passage.
+pub fn scan(roots: &[PathBuf], op: &TagOp, cancel: &AtomicBool, seen: &AtomicUsize) -> Vec<PathBuf> {
+    let mut found = indexed(op);
+    let mut stack: Vec<PathBuf> = roots.to_vec();
+    for r in roots {
+        if op.concerns(&read(r)) {
+            found.push(r.clone());
+        }
+    }
+    while let Some(dir) = stack.pop() {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        let mut reader = DirReader::default();
+        for e in rd.flatten() {
+            if cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with('.') {
+                continue;
+            }
+            let path = e.path();
+            seen.fetch_add(1, Ordering::Relaxed);
+            if op.concerns(&reader.read(&path)) {
+                found.push(path.clone());
+            }
+            let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
+            if is_dir && !SKIP.contains(&name.as_ref()) {
+                stack.push(path);
+            }
+        }
+    }
+    found.sort();
+    found.dedup();
+    found
+}
+
+/// Résultat d'une opération : éléments changés avec leurs étiquettes d'avant
+/// (pour Ctrl+Z), erreurs, interruption
+#[derive(Debug, Default)]
+pub struct Applied {
+    pub items: Vec<(PathBuf, Vec<String>)>,
+    pub errors: Vec<String>,
+    pub cancelled: bool,
+}
+
+/// Applique l'opération aux éléments (dans un fil). `done` compte l'avancement.
+pub fn apply(op: &TagOp, paths: &[PathBuf], cancel: &AtomicBool, done: &AtomicUsize) -> Applied {
+    let mut r = Applied::default();
+    for p in paths {
+        if cancel.load(Ordering::Relaxed) {
+            r.cancelled = true;
+            break;
+        }
+        let before = read(p);
+        if op.concerns(&before) {
+            match write(p, &op.apply_to(&before)) {
+                Ok(()) => r.items.push((p.clone(), before)),
+                Err(e) => r.errors.push(format!("{} : {e}", p.display())),
+            }
+        }
+        done.fetch_add(1, Ordering::Relaxed);
+    }
+    r
+}
+
+/// Liste des étiquettes, couleurs et masquées : copie gardée pour Ctrl+Z
+pub type Snapshot = (Vec<TagDef>, Vec<String>);
+
+pub fn snapshot() -> Snapshot {
+    let s = store();
+    (s.defs.clone(), s.hidden.clone())
+}
+
+/// Fin de l'opération : la liste des étiquettes suit (renommée, fusionnée, retirée)
+pub fn finish(op: &TagOp) {
+    let mut s = store();
+    match op {
+        TagOp::Delete(n) => {
+            s.defs.retain(|d| !same(&d.name, n));
+            s.hidden.retain(|h| !same(h, n));
+        }
+        TagOp::Rename(..) => {
+            let old = std::mem::take(&mut s.defs);
+            for d in old {
+                let name = op.map_one(&d.name).unwrap_or(d.name.clone());
+                // Fusion : l'étiquette qui existait déjà garde sa couleur
+                if let Some(x) = s.defs.iter_mut().find(|x| same(&x.name, &name)) {
+                    if same(&d.name, &name) {
+                        x.color = d.color;
+                    }
+                } else {
+                    s.defs.push(TagDef { name, color: d.color });
+                }
+            }
+            let hidden = std::mem::take(&mut s.hidden);
+            s.hidden = hidden.iter().filter_map(|h| op.map_one(h)).collect();
+        }
+    }
+    s.save();
+}
+
+/// Annulation (Ctrl+Z) : étiquettes d'avant remises sur chaque élément,
+/// liste des étiquettes remise telle qu'elle était
+#[derive(Clone, Debug)]
+pub struct TagUndo {
+    pub items: Vec<(PathBuf, Vec<String>)>,
+    pub before: Snapshot,
+}
+
+pub fn undo(u: &TagUndo) -> Vec<String> {
+    let mut errors = Vec::new();
+    for (p, tags) in &u.items {
+        if let Err(e) = write(p, tags) {
+            errors.push(format!("{} : {e}", p.display()));
         }
     }
     let mut s = store();
-    s.defs.retain(|d| !same(&d.name, name));
+    s.defs = u.before.0.clone();
+    s.hidden = u.before.1.clone();
     s.save();
-    (n, errors)
+    errors
 }
 
 #[cfg(test)]
@@ -639,6 +897,54 @@ mod tests {
         assert_eq!(read(&g), v(&["Examens", "Cours/1re"]));
         write(&f, &[]).unwrap();
         assert!(read(&f).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn operations() {
+        let r = TagOp::Rename("Cours".into(), "École".into());
+        assert!(r.concerns(&v(&["cours/1re"])));
+        assert_eq!(r.apply_to(&v(&["Cours", "cours/1re", "Examens"])), v(&["École", "École/1re", "Examens"]));
+        // Fusion : pas de doublon
+        let f = TagOp::Rename("Factures".into(), "Type/Facture".into());
+        assert_eq!(f.apply_to(&v(&["Factures", "Type/Facture"])), v(&["Type/Facture"]));
+        let d = TagOp::Delete("Cours".into());
+        assert!(!d.concerns(&v(&["Cours/1re"])));
+        assert_eq!(d.apply_to(&v(&["cours", "Cours/1re"])), v(&["Cours/1re"]));
+    }
+
+    /// Fusion, Ctrl+Z, recherche dans un dossier : sur le vrai disque
+    #[test]
+    fn fusion_et_annulation() {
+        let dir = std::env::temp_dir().join(format!("arbora-tags-op-{}", std::process::id()));
+        fs::create_dir_all(dir.join("sous")).unwrap();
+        let (a, b) = (dir.join("a.txt"), dir.join("sous/b.txt"));
+        fs::write(&a, "x").unwrap();
+        fs::write(&b, "x").unwrap();
+        write(&a, &v(&["ZzVieux", "ZzGarde"])).unwrap();
+        write(&b, &v(&["ZzVieux/sous"])).unwrap();
+        set_color("ZzNeuf", 4);
+        set_color("ZzVieux", 6);
+        let op = TagOp::Rename("ZzVieux".into(), "ZzNeuf".into());
+        let (cancel, seen) = (AtomicBool::new(false), AtomicUsize::new(0));
+        let found = scan(&[dir.clone()], &op, &cancel, &seen);
+        assert!(found.contains(&a) && found.contains(&b));
+        let before = snapshot();
+        let done = AtomicUsize::new(0);
+        let r = apply(&op, &found, &cancel, &done);
+        assert!(r.errors.is_empty());
+        finish(&op);
+        assert_eq!(read(&a), v(&["ZzNeuf", "ZzGarde"]));
+        assert_eq!(read(&b), v(&["ZzNeuf/sous"]));
+        // La couleur de l'étiquette existante est gardée
+        assert_eq!(color_of("ZzNeuf"), 4);
+        assert!(!defs().iter().any(|d| d.name == "ZzVieux"));
+        let errs = undo(&TagUndo { items: r.items, before });
+        assert!(errs.is_empty());
+        assert_eq!(read(&a), v(&["ZzVieux", "ZzGarde"]));
+        assert_eq!(color_of("ZzVieux"), 6);
+        set_hidden("ZzGarde", true);
+        assert!(is_hidden("zzgarde") && !visible_defs().iter().any(|d| d.name == "ZzGarde"));
         let _ = fs::remove_dir_all(&dir);
     }
 }
