@@ -390,9 +390,13 @@ certains seulement ont l'étiquette ; on peut la laisser ainsi. Un nom comme
 « Cours/1re année » range l'étiquette sous « Cours » : cliquer sur « Cours » montre
 aussi tout ce qui est étiqueté « Cours/1re année ».
 
-Les étiquettes apparaissent dans la barre latérale. Un clic montre tout ce qui porte
-l'étiquette, dans tous les dossiers ; « Sans filtre », en tête de la liste, ramène au
-dossier ouvert avant. Déposer des fichiers sur une étiquette les
+Les étiquettes apparaissent dans la barre latérale, regroupées par facette : la partie
+du nom avant « / » (« Type/Facture » va dans le groupe « Type »). Le statut vient en
+premier, dans l'ordre du travail, puis les autres groupes par ordre alphabétique, puis
+les étiquettes sans facette. Un clic sur le titre d'un groupe le replie ou le déplie,
+et Arbora s'en souvient ; pendant un glisser-déposer, tous les groupes s'ouvrent. Un
+clic sur une étiquette montre tout ce qui la porte, dans tous les dossiers ;
+« Sans filtre », en tête de la liste, ramène au dossier ouvert avant. Déposer des fichiers sur une étiquette les
 étiquette sans les déplacer. Le clic droit sur une étiquette change sa couleur, la
 renomme, la masque ou la supprime. Sur les icônes, des pastilles de couleur montrent les étiquettes
 (trois au plus). Dans la recherche, `#examens` ne garde que les éléments étiquetés

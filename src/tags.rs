@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -292,6 +292,8 @@ struct Store {
     /// Étiquettes masquées : absentes de la barre latérale et du dialogue,
     /// mais laissées sur les fichiers
     hidden: Vec<String>,
+    /// Facettes repliées dans la barre latérale (« Type », « Organisme »…)
+    collapsed: Vec<String>,
     /// Dossiers parcourus en plus de l'index pour renommer ou supprimer
     roots: Vec<PathBuf>,
     /// Étiquettes de statut déjà créées une fois (ligne `S`) : supprimées ensuite,
@@ -330,6 +332,11 @@ impl Store {
                     }
                 }
                 "S" => self.defaults_done = true,
+                "C" if !a.is_empty() => {
+                    if !self.collapsed.iter().any(|c| same(c, a)) {
+                        self.collapsed.push(a.to_string());
+                    }
+                }
                 "R" if !a.is_empty() => {
                     let p = PathBuf::from(a);
                     if !self.roots.contains(&p) {
@@ -361,6 +368,9 @@ impl Store {
         for h in &self.hidden {
             s.push_str(&format!("H\t{h}\n"));
         }
+        for c in &self.collapsed {
+            s.push_str(&format!("C\t{c}\n"));
+        }
         for r in &self.roots {
             let r = r.to_string_lossy();
             if !r.contains(['\t', '\n', '\r']) {
@@ -382,6 +392,9 @@ impl Store {
     }
 
     fn save(&mut self) {
+        // Toute modification passe par ici : l'interface sait qu'il faut reconstruire
+        // ses listes (barre latérale, couleurs des pastilles)
+        GEN.fetch_add(1, Ordering::Relaxed);
         self.dirty = false;
         self.saved = Some(Instant::now());
         let Some(f) = self.file.clone() else { return };
@@ -467,6 +480,120 @@ pub fn init(file: Option<PathBuf>) {
     let mut s = store();
     s.file = file;
     s.parse(&text);
+    GEN.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Numéro de version des étiquettes : change à chaque modification. L'interface
+/// garde ses listes tant qu'il ne bouge pas (rien à recalculer à chaque image).
+static GEN: AtomicU64 = AtomicU64::new(1);
+
+pub fn generation() -> u64 {
+    GEN.load(Ordering::Relaxed)
+}
+
+/// Couleur de la pastille d'une étiquette, ou `None` si elle est masquée.
+/// Appelée pour chaque élément affiché à chaque image : table gardée par fil et
+/// reconstruite seulement quand les étiquettes changent, sans verrou ni allocation
+/// dans le cas courant.
+pub fn dot_color(name: &str) -> Option<u8> {
+    use std::cell::RefCell;
+    thread_local! {
+        static CACHE: RefCell<(u64, HashMap<String, Option<u8>>)> = RefCell::new((0, HashMap::new()));
+    }
+    CACHE.with(|c| {
+        let mut c = c.borrow_mut();
+        let g = generation();
+        if c.0 != g {
+            let s = store();
+            let mut m = HashMap::new();
+            for d in &s.defs {
+                let v = (!s.hidden.iter().any(|h| same(h, &d.name))).then_some(d.color);
+                m.insert(d.name.clone(), v);
+                m.insert(d.name.to_lowercase(), v);
+            }
+            *c = (g, m);
+        }
+        match c.1.get(name) {
+            Some(v) => *v,
+            None => c.1.get(&name.to_lowercase()).copied().unwrap_or(Some(0)),
+        }
+    })
+}
+
+/// Facette d'une étiquette : « Type » pour « Type/Facture », vide sans « / »
+pub fn facet_of(name: &str) -> &str {
+    name.split_once('/').map_or("", |(f, _)| f)
+}
+
+pub fn is_collapsed(facet: &str) -> bool {
+    store().collapsed.iter().any(|c| same(c, facet))
+}
+
+/// Replie ou déplie une facette dans la barre latérale (retenu d'une fois à l'autre)
+pub fn toggle_collapsed(facet: &str) {
+    let mut s = store();
+    if s.collapsed.iter().any(|c| same(c, facet)) {
+        s.collapsed.retain(|c| !same(c, facet));
+    } else {
+        s.collapsed.push(facet.to_string());
+    }
+    s.save();
+}
+
+/// Un groupe de la barre latérale : une facette et ses étiquettes
+#[derive(Clone, Debug, PartialEq)]
+pub struct Group {
+    /// Vide pour les étiquettes sans facette
+    pub facet: String,
+    pub collapsed: bool,
+    /// Nom complet, nom affiché (sans la facette), couleur
+    pub tags: Vec<(String, String, u8)>,
+}
+
+/// Groupes de la barre latérale. Le statut vient en premier, dans l'ordre du travail
+/// (`status_order`), puis les autres facettes par ordre alphabétique, puis les
+/// étiquettes sans facette.
+pub fn sidebar_groups(defs: &[TagDef], status_order: &[&str], collapsed: &[String]) -> Vec<Group> {
+    let status = status_order.first().map(|n| facet_of(n)).unwrap_or("");
+    let mut groups: Vec<Group> = Vec::new();
+    for d in defs {
+        let facet = facet_of(&d.name);
+        let short = if facet.is_empty() { d.name.clone() } else { d.name[facet.len() + 1..].to_string() };
+        let i = match groups.iter().position(|g| same(&g.facet, facet)) {
+            Some(i) => i,
+            None => {
+                let c = !facet.is_empty() && collapsed.iter().any(|c| same(c, facet));
+                groups.push(Group { facet: facet.to_string(), collapsed: c, tags: Vec::new() });
+                groups.len() - 1
+            }
+        };
+        groups[i].tags.push((d.name.clone(), short, d.color));
+    }
+    let rank = |g: &Group| -> (u8, String) {
+        if !status.is_empty() && same(&g.facet, status) {
+            (0, String::new())
+        } else if g.facet.is_empty() {
+            (2, String::new())
+        } else {
+            (1, g.facet.to_lowercase())
+        }
+    };
+    groups.sort_by_key(|g| rank(g));
+    for g in &mut groups {
+        if !status.is_empty() && same(&g.facet, status) {
+            // Ordre du travail : À traiter, En attente, Fait… ; les autres ensuite
+            let pos = |n: &str| status_order.iter().position(|s| same(s, n)).unwrap_or(usize::MAX);
+            g.tags.sort_by(|a, b| pos(&a.0).cmp(&pos(&b.0)).then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase())));
+        } else {
+            g.tags.sort_by_key(|t| t.1.to_lowercase());
+        }
+    }
+    groups
+}
+
+/// Facettes repliées (pour `sidebar_groups`)
+pub fn collapsed_facets() -> Vec<String> {
+    store().collapsed.clone()
 }
 
 /// Étiquettes de statut livrées avec Arbora (À traiter, En attente…), créées au
@@ -1031,6 +1158,28 @@ mod tests {
         let mut t = Store::default();
         t.parse(&s.serialize());
         assert!(t.defaults_done);
+    }
+
+    #[test]
+    fn groupes() {
+        let d = |n: &str, c: u8| TagDef { name: n.into(), color: c };
+        let defs = vec![
+            d("Type/Facture", 0),
+            d("Divers", 0),
+            d("Statut/Fait", 2),
+            d("Organisme/CPJU", 0),
+            d("Statut/À traiter", 6),
+            d("Statut/Perso", 3),
+        ];
+        let order = ["Statut/À traiter", "Statut/En attente", "Statut/Fait"];
+        let g = sidebar_groups(&defs, &order, &["type".to_string()]);
+        let facets: Vec<&str> = g.iter().map(|g| g.facet.as_str()).collect();
+        assert_eq!(facets, vec!["Statut", "Organisme", "Type", ""]);
+        let st: Vec<&str> = g[0].tags.iter().map(|t| t.1.as_str()).collect();
+        assert_eq!(st, vec!["À traiter", "Fait", "Perso"]);
+        assert!(g[2].collapsed && !g[0].collapsed);
+        assert_eq!(g[3].tags[0].1, "Divers");
+        assert_eq!(facet_of("Cours/1re/a"), "Cours");
     }
 
     #[test]

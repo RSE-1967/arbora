@@ -343,6 +343,8 @@ enum Action {
     CancelTagJob,
     /// « Sans filtre » : retour au dernier vrai dossier
     LeaveTagView,
+    /// Replier ou déplier une facette de la barre latérale
+    ToggleFacet(String),
     Click(PathBuf, bool, bool),
     Context(PathBuf),
     SelectAll,
@@ -643,6 +645,8 @@ pub struct FileManager {
     tag_mgr: Option<MgrStep>,
     /// Opération sur une étiquette en cours, en arrière-plan
     tag_job: Option<TagJob>,
+    /// Barre latérale : groupes d'étiquettes et numéro de version des étiquettes
+    tag_side: (u64, Vec<tags::Group>),
     /// Compressions et extractions en cours
     tasks: Vec<BgTask>,
     /// Double clic sur une archive : question « Extraire ? »
@@ -803,13 +807,7 @@ impl FileManager {
         tags::init(dirs::data_dir().map(|d| d.join(crate::desktop::APP_DIR).join("etiquettes")));
         // Étiquettes de statut livrées avec Arbora (premier démarrage seulement), puis
         // vocabulaire personnel du fichier de règles, s'il existe
-        tags::ensure_defaults(&[
-            (t!("Statut/À traiter"), 6),
-            (t!("Statut/En attente"), 7),
-            (t!("Statut/Fait"), 2),
-            (t!("Statut/À conserver"), 4),
-            (t!("Statut/Archivé"), 1),
-        ]);
+        tags::ensure_defaults(&status_tags());
         tags::load_rules(dirs::config_dir().map(|d| d.join(crate::desktop::APP_DIR).join("etiquettes-regles")));
         if let Some(t) = fs_ops::trash_files_dir() {
             let _ = fs::create_dir_all(t);
@@ -896,6 +894,7 @@ impl FileManager {
             tag_dialog: None,
             tag_mgr: None,
             tag_job: None,
+            tag_side: (0, Vec::new()),
             tasks: Vec::new(),
             archive_ask: None,
             jobs: Vec::new(),
@@ -3344,6 +3343,7 @@ impl FileManager {
                 self.after_tags_change();
             }
             Action::ManageTags => self.tag_mgr = Some(MgrStep::List(None)),
+            Action::ToggleFacet(f) => tags::toggle_collapsed(&f),
             Action::LeaveTagView => {
                 // Dernier dossier ouvert avant les vues d'étiquettes, sinon le dossier personnel
                 let back = self.back.iter().rev().find(|p| !tags::is_tag_path(p) && !matches_virtual(p) && p.is_dir()).cloned();
@@ -4218,7 +4218,13 @@ impl FileManager {
         let current = self.current.clone();
         let icons = &self.icons;
         let items = &self.side_items.1;
-        let tag_defs = tags::visible_defs();
+        // Groupes d'étiquettes recalculés seulement quand les étiquettes changent
+        let gen = tags::generation();
+        if self.tag_side.0 != gen {
+            let order: Vec<&str> = status_tags().iter().map(|(n, _)| *n).collect();
+            self.tag_side = (gen, tags::sidebar_groups(&tags::visible_defs(), &order, &tags::collapsed_facets()));
+        }
+        let tag_groups = &self.tag_side.1;
         let dragged = self.dragging.as_ref();
         let mut target = None;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -4274,7 +4280,7 @@ impl FileManager {
             }
             // Étiquettes : un clic affiche tout ce qui la porte ; déposer des éléments
             // dessus les étiquette
-            if !tag_defs.is_empty() {
+            if !tag_groups.is_empty() {
                 ui.add_space(4.0);
                 ui.separator();
                 ui.add_space(2.0);
@@ -4306,35 +4312,71 @@ impl FileManager {
                     actions.push(Action::LeaveTagView);
                 }
             }
-            for def in &tag_defs {
-                let path = tags::tag_path(&def.name);
-                let selected = current == path;
-                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), (body * 2.6).max(36.0)), ITEM_SENSE);
-                if selected {
-                    ui.painter().rect_filled(rect, pal.radius, pal.selection_bg());
-                } else if resp.hovered() {
-                    ui.painter().rect_filled(rect, pal.radius, ui.visuals().widgets.hovered.weak_bg_fill);
+            for g in tag_groups {
+                // En-tête de facette : un clic replie ou déplie (retenu). Pendant un
+                // glisser-déposer, tout est déplié pour pouvoir déposer sur une étiquette.
+                let open = !g.collapsed || dragged.is_some();
+                let indent = if g.facet.is_empty() { 0.0 } else { 12.0 };
+                if !g.facet.is_empty() {
+                    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), (body * 2.0).max(28.0)), Sense::click());
+                    if resp.hovered() {
+                        ui.painter().rect_filled(rect, pal.radius, ui.visuals().widgets.hovered.weak_bg_fill);
+                    }
+                    let weak = ui.visuals().weak_text_color();
+                    paint_chevron(ui, pos2(rect.left() + 20.0, rect.center().y), open, weak);
+                    ui.painter().with_clip_rect(rect).text(
+                        pos2(rect.left() + 34.0, rect.center().y),
+                        Align2::LEFT_CENTER,
+                        &g.facet,
+                        FontId::proportional(body * 0.95),
+                        ui.visuals().text_color(),
+                    );
+                    ui.painter().text(
+                        pos2(rect.right() - 10.0, rect.center().y),
+                        Align2::RIGHT_CENTER,
+                        g.tags.len().to_string(),
+                        FontId::proportional(body * 0.85),
+                        weak,
+                    );
+                    if resp.clicked() {
+                        actions.push(Action::ToggleFacet(g.facet.clone()));
+                    }
                 }
-                let color = if selected { pal.selection_fg() } else { ui.visuals().text_color() };
-                paint_tag_dot(ui, pos2(rect.left() + 20.0, rect.center().y), 6.0, def.color);
-                ui.painter().with_clip_rect(rect).text(
-                    pos2(rect.left() + 44.0, rect.center().y),
-                    Align2::LEFT_CENTER,
-                    &def.name,
-                    FontId::proportional(body),
-                    color,
-                );
-                if dragged.is_some() && ui.rect_contains_pointer(rect) {
-                    paint_drop(ui, rect);
-                    target = Some(path.clone());
+                if !open {
+                    continue;
                 }
-                if resp.clicked() {
-                    actions.push(Action::Navigate(path.clone()));
+                for (full, short, color) in &g.tags {
+                    let path = tags::tag_path(full);
+                    let selected = current == path;
+                    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), (body * 2.4).max(32.0)), ITEM_SENSE);
+                    if selected {
+                        ui.painter().rect_filled(rect, pal.radius, pal.selection_bg());
+                    } else if resp.hovered() {
+                        ui.painter().rect_filled(rect, pal.radius, ui.visuals().widgets.hovered.weak_bg_fill);
+                    }
+                    let text_color = if selected { pal.selection_fg() } else { ui.visuals().text_color() };
+                    paint_tag_dot(ui, pos2(rect.left() + 20.0 + indent, rect.center().y), 6.0, *color);
+                    ui.painter().with_clip_rect(rect).text(
+                        pos2(rect.left() + 40.0 + indent, rect.center().y),
+                        Align2::LEFT_CENTER,
+                        short,
+                        FontId::proportional(body),
+                        text_color,
+                    );
+                    if dragged.is_some() && ui.rect_contains_pointer(rect) {
+                        paint_drop(ui, rect);
+                        target = Some(path.clone());
+                    }
+                    let resp = resp.on_hover_text(full.as_str());
+                    if resp.clicked() {
+                        actions.push(Action::Navigate(path.clone()));
+                    }
+                    if resp.middle_clicked() {
+                        actions.push(Action::NewTab(path));
+                    }
+                    let def = tags::TagDef { name: full.clone(), color: *color };
+                    resp.context_menu(|ui| tag_side_menu(ui, &def, actions));
                 }
-                if resp.middle_clicked() {
-                    actions.push(Action::NewTab(path));
-                }
-                resp.context_menu(|ui| tag_side_menu(ui, def, actions));
             }
         });
         if target.is_some() {
@@ -6890,6 +6932,29 @@ fn tag_color_name(c: u8) -> &'static str {
     }
 }
 
+/// Étiquettes de statut livrées avec Arbora, dans l'ordre du travail, avec leur couleur
+fn status_tags() -> [(&'static str, u8); 5] {
+    [
+        (t!("Statut/À traiter"), 6),
+        (t!("Statut/En attente"), 7),
+        (t!("Statut/Fait"), 2),
+        (t!("Statut/À conserver"), 4),
+        (t!("Statut/Archivé"), 1),
+    ]
+}
+
+/// Petit triangle de groupe repliable : vers la droite fermé, vers le bas ouvert
+/// (dessiné, pas un caractère : certaines polices ne l'ont pas)
+fn paint_chevron(ui: &egui::Ui, c: Pos2, open: bool, color: Color32) {
+    let s = 4.0;
+    let pts = if open {
+        vec![pos2(c.x - s, c.y - s * 0.5), pos2(c.x + s, c.y - s * 0.5), pos2(c.x, c.y + s * 0.6)]
+    } else {
+        vec![pos2(c.x - s * 0.5, c.y - s), pos2(c.x - s * 0.5, c.y + s), pos2(c.x + s * 0.6, c.y)]
+    };
+    ui.painter().add(egui::Shape::convex_polygon(pts, color, egui::Stroke::NONE));
+}
+
 /// Une pastille d'étiquette : pleine si elle a une couleur, cerclée sinon
 fn paint_tag_dot(ui: &egui::Ui, c: Pos2, r: f32, color: u8) {
     let v = ui.visuals();
@@ -6913,8 +6978,9 @@ fn paint_tag_dots(ui: &egui::Ui, icon: Rect, names: &[String]) {
     let r = (icon.width() * 0.14).clamp(3.5, 7.0);
     let mut x = icon.left() + r;
     let y = icon.bottom() - r;
-    for n in names.iter().filter(|n| !tags::is_hidden(n)).take(3) {
-        paint_tag_dot(ui, pos2(x, y), r, tags::color_of(n));
+    // Couleurs lues dans une table en cache (pas de verrou à chaque image)
+    for c in names.iter().filter_map(|n| tags::dot_color(n)).take(3) {
+        paint_tag_dot(ui, pos2(x, y), r, c);
         x += r * 1.3;
     }
 }

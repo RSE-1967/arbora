@@ -373,6 +373,13 @@ format « [Nom] » + « clé = valeur », modèle dans `docs/etiquettes-regles.e
 ses étiquettes entrent dans la liste avec leur couleur de départ, et ses mots-clés
 (`Rule::words`, `Rule::folders`) sont gardés pour les suggestions.
 
+Pour la vitesse, rien n'est recalculé à chaque image. `tags::generation()` change à
+chaque enregistrement de l'index (`Store::save`) ; la barre latérale garde ses groupes
+(`tag_side`, construits par `sidebar_groups`) tant que ce numéro ne bouge pas.
+`dot_color`, appelé pour chaque élément affiché, lit une table propre au fil
+d'interface, reconstruite à chaque changement de numéro : ni verrou ni allocation dans
+le cas courant. Les facettes repliées sont des lignes `C` de l'index.
+
 La vue d'une étiquette est un emplacement virtuel `tag:///nom` (`tags::tag_path`),
 traité comme Favoris : `reload_inner` relit chaque élément de `tags::find` et écarte
 ceux qui n'ont plus l'étiquette. `ops::copy_progress` appelle `tags::copy` après chaque

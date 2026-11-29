@@ -99,6 +99,11 @@
     <display_length compare="ge">720</display_length>
   </requires>
   <releases>
+    <release version="1.8.0" date="2026-11-29">
+      <description>
+        <p>Tags in the sidebar are grouped by facet (Status first, then Type, Organisation…) in collapsible groups. Faster drawing of tag dots and of the sidebar.</p>
+      </description>
+    </release>
     <release version="1.7.0" date="2026-11-29">
       <description>
         <p>Ready-made status tags (To do, Waiting, Done, Keep, Archived) and a personal rules file to define your own tag vocabulary.</p>
