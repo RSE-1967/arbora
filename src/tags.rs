@@ -1200,6 +1200,8 @@ pub struct Applied {
     pub items: Vec<(PathBuf, Vec<String>)>,
     pub errors: Vec<String>,
     pub cancelled: bool,
+    /// Import : éléments introuvables sur cet ordinateur
+    pub missing: usize,
 }
 
 /// Applique l'opération aux éléments (dans un fil). `done` compte l'avancement.
@@ -1218,6 +1220,151 @@ pub fn apply(op: &TagOp, paths: &[PathBuf], cancel: &AtomicBool, done: &AtomicUs
             }
         }
         done.fetch_add(1, Ordering::Relaxed);
+    }
+    r
+}
+
+// ---------------------------------------------------------------------------
+// Export et import
+// ---------------------------------------------------------------------------
+
+/// Première ligne d'un fichier d'export : sert à le reconnaître
+const EXPORT_HEADER: &str = "# Arbora : export des étiquettes, version 1";
+
+/// Début du nom proposé pour un fichier d'export
+pub const EXPORT_PREFIX: &str = "arbora-etiquettes";
+
+/// Un fichier d'export lu
+#[derive(Debug, Default, PartialEq)]
+pub struct Export {
+    pub defs: Vec<TagDef>,
+    pub hidden: Vec<String>,
+    pub items: Vec<(PathBuf, Vec<String>)>,
+}
+
+/// Chemin écrit dans l'export : « ~/… » sous le dossier personnel, pour retrouver les
+/// fichiers sur un autre ordinateur où le nom d'utilisateur diffère
+fn portable(p: &Path, home: Option<&Path>) -> String {
+    match home.and_then(|h| p.strip_prefix(h).ok()) {
+        Some(rest) => format!("~/{}", rest.to_string_lossy()),
+        None => p.to_string_lossy().into_owned(),
+    }
+}
+
+fn local_path(s: &str, home: Option<&Path>) -> PathBuf {
+    match (s.strip_prefix("~/"), home) {
+        (Some(rest), Some(h)) => h.join(rest),
+        _ => PathBuf::from(s),
+    }
+}
+
+/// Texte de l'export : étiquettes et couleurs, masquées, puis chaque élément connu
+/// avec ses étiquettes relues sur le disque (ou dans l'index local).
+/// Renvoie le texte et le nombre d'éléments.
+pub fn export_text(home: Option<&Path>) -> (String, usize) {
+    let (defs, hidden, mut paths) = {
+        let s = store();
+        let paths: Vec<PathBuf> = s.local.keys().chain(s.known.keys()).cloned().collect();
+        (s.defs.clone(), s.hidden.clone(), paths)
+    };
+    paths.sort();
+    paths.dedup();
+    let mut out = format!("{EXPORT_HEADER}\n# D nom couleur, H masquée, T chemin étiquettes. « ~ » = dossier personnel.\n");
+    for d in &defs {
+        out.push_str(&format!("D\t{}\t{}\n", d.name, d.color));
+    }
+    for h in &hidden {
+        out.push_str(&format!("H\t{h}\n"));
+    }
+    let mut n = 0;
+    for p in &paths {
+        let tags = read(p);
+        let ps = portable(p, home);
+        if tags.is_empty() || ps.contains(['\t', '\n', '\r']) {
+            continue;
+        }
+        out.push_str(&format!("T\t{ps}\t{}\n", format_attr(&tags)));
+        n += 1;
+    }
+    (out, n)
+}
+
+/// Lit un fichier d'export ; `None` si ce n'en est pas un
+pub fn parse_export(text: &str, home: Option<&Path>) -> Option<Export> {
+    let mut lines = text.lines();
+    if lines.next()?.trim() != EXPORT_HEADER {
+        return None;
+    }
+    let mut e = Export::default();
+    for line in lines {
+        let mut f = line.splitn(3, '\t');
+        match (f.next(), f.next(), f.next()) {
+            (Some("D"), Some(name), c) => {
+                if let Some(name) = clean_name(name) {
+                    let color = c.and_then(|c| c.trim().parse::<u8>().ok()).unwrap_or(0).min(COLORS - 1);
+                    e.defs.push(TagDef { name, color });
+                }
+            }
+            (Some("H"), Some(name), _) => {
+                if let Some(name) = clean_name(name) {
+                    e.hidden.push(name);
+                }
+            }
+            (Some("T"), Some(p), Some(t)) if !p.is_empty() => {
+                let tags = parse_attr(t.as_bytes());
+                if !tags.is_empty() {
+                    e.items.push((local_path(p, home), tags));
+                }
+            }
+            _ => {}
+        }
+    }
+    Some(e)
+}
+
+/// Importe (dans un fil) : les étiquettes s'ajoutent à celles déjà posées, rien n'est
+/// retiré. Les couleurs ne s'appliquent qu'aux étiquettes nouvelles. Les éléments
+/// absents de cet ordinateur sont comptés dans `missing`.
+pub fn import(e: &Export, cancel: &AtomicBool, done: &AtomicUsize) -> Applied {
+    {
+        let mut s = store();
+        for d in &e.defs {
+            if !s.defs.iter().any(|x| same(&x.name, &d.name)) {
+                s.defs.push(d.clone());
+            }
+        }
+        for h in &e.hidden {
+            if !s.hidden.iter().any(|x| same(x, h)) {
+                s.hidden.push(h.clone());
+            }
+        }
+        s.save();
+    }
+    let mut r = Applied::default();
+    for (p, tags) in &e.items {
+        if cancel.load(Ordering::Relaxed) {
+            r.cancelled = true;
+            break;
+        }
+        done.fetch_add(1, Ordering::Relaxed);
+        let in_index = store().local.contains_key(p);
+        if fs::symlink_metadata(p).is_err() && !in_index {
+            r.missing += 1;
+            continue;
+        }
+        let before = read(p);
+        let mut next = before.clone();
+        for t in tags {
+            if !next.iter().any(|x| same(x, t)) {
+                next.push(t.clone());
+            }
+        }
+        if next != before {
+            match write(p, &next) {
+                Ok(()) => r.items.push((p.clone(), before)),
+                Err(err) => r.errors.push(format!("{} : {err}", p.display())),
+            }
+        }
     }
     r
 }
@@ -1405,6 +1552,42 @@ mod tests {
         assert_eq!(strip_numbering("05-Raiffeisen"), "Raiffeisen");
         assert_eq!(strip_numbering("2024"), "2024");
         assert!(has_word("montant du", "montant du") && !has_word("facturation", "facture"));
+    }
+
+    #[test]
+    fn export_import() {
+        let home = Path::new("/home/moi");
+        assert_eq!(portable(Path::new("/home/moi/Docs/a.pdf"), Some(home)), "~/Docs/a.pdf");
+        assert_eq!(local_path("~/Docs/a.pdf", Some(Path::new("/home/autre"))), PathBuf::from("/home/autre/Docs/a.pdf"));
+        let text = format!("{EXPORT_HEADER}\n# x\nD\tType/Facture\t0\nD\tStatut/Fait\t2\nH\tVieux\nT\t~/Docs/a.pdf\tType/Facture,Statut/Fait\nT\t/mnt/b.txt\tX\n");
+        let e = parse_export(&text, Some(home)).unwrap();
+        assert_eq!(e.defs.len(), 2);
+        assert_eq!(e.hidden, v(&["Vieux"]));
+        assert_eq!(e.items[0], (PathBuf::from("/home/moi/Docs/a.pdf"), v(&["Type/Facture", "Statut/Fait"])));
+        assert_eq!(e.items[1].0, PathBuf::from("/mnt/b.txt"));
+        assert!(parse_export("autre chose", None).is_none());
+        // Import réel : un fichier présent reçoit les étiquettes en plus des siennes,
+        // un fichier absent est compté
+        let dir = std::env::temp_dir().join(format!("arbora-tags-imp-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("c.txt");
+        fs::write(&f, "x").unwrap();
+        write(&f, &v(&["ZzDeja"])).unwrap();
+        let e = Export {
+            defs: vec![TagDef { name: "ZzImporte".into(), color: 5 }],
+            hidden: vec![],
+            items: vec![(f.clone(), v(&["ZzImporte", "zzdeja"])), (dir.join("absent.txt"), v(&["ZzImporte"]))],
+        };
+        let (cancel, done) = (AtomicBool::new(false), AtomicUsize::new(0));
+        let r = import(&e, &cancel, &done);
+        assert_eq!(r.missing, 1);
+        assert_eq!(r.items.len(), 1);
+        assert_eq!(read(&f), v(&["ZzDeja", "ZzImporte"]));
+        assert_eq!(color_of("ZzImporte"), 5);
+        // L'export contient le fichier
+        let (t, n) = export_text(None);
+        assert!(n >= 1 && t.contains("ZzImporte") && t.starts_with(EXPORT_HEADER));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

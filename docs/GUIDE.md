@@ -468,6 +468,16 @@ et un bouton Annuler, et **Ctrl+Z** remet les étiquettes d'avant sur les mêmes
 Les étiquettes gardées dans l'index (clé USB, SharePoint) changent même si le disque
 n'est pas branché.
 
+**Exporter et importer.** Dans « Gérer les étiquettes », « Exporter les étiquettes »
+écrit dans le dossier affiché un fichier `arbora-etiquettes-AAAA-MM-JJ.txt` : la liste
+des étiquettes avec leurs couleurs, les étiquettes masquées et chaque élément étiqueté
+connu d'Arbora. Les chemins sous le dossier personnel sont notés « ~/… », pour
+retrouver les fichiers sur un autre ordinateur même si le nom d'utilisateur change.
+Pour importer, clic droit sur ce fichier, puis « Importer ces étiquettes ». L'import
+ajoute les étiquettes sans en retirer aucune, compte les fichiers introuvables, et
+Ctrl+Z l'annule. Le fichier contient des données personnelles (noms de fichiers et
+étiquettes) : à garder pour soi.
+
 Les étiquettes suivent les copies, déplacements et renommages faits dans Arbora. Un
 programme qui enregistre un fichier en le remplaçant par un nouveau peut les effacer ;
 un service de synchronisation (kDrive, Dropbox…) ne les transmet en général pas.

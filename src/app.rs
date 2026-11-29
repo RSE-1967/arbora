@@ -239,7 +239,8 @@ struct TagScan {
 /// Renommage, fusion ou suppression en cours sur les fichiers (fil séparé)
 struct TagJob {
     label: String,
-    op: tags::TagOp,
+    /// `None` : import d'un fichier d'export
+    op: Option<tags::TagOp>,
     total: usize,
     done: Arc<std::sync::atomic::AtomicUsize>,
     cancel: Arc<std::sync::atomic::AtomicBool>,
@@ -362,6 +363,10 @@ enum Action {
     /// Suggérer des étiquettes pour les éléments ciblés (dossiers : leur contenu)
     SuggestTags(PathBuf),
     CancelSuggest,
+    /// Écrit un fichier d'export des étiquettes dans le dossier affiché
+    ExportTags,
+    /// Importe un fichier d'export (étiquettes ajoutées, rien de retiré)
+    ImportTags(PathBuf),
     Click(PathBuf, bool, bool),
     Context(PathBuf),
     SelectAll,
@@ -1906,7 +1911,7 @@ impl FileManager {
             let _ = tx.send(tags::apply(&o, &paths, &c, &d));
             ctx.request_repaint();
         });
-        self.tag_job = Some(TagJob { label, op, total, done, cancel, rx, before: tags::snapshot() });
+        self.tag_job = Some(TagJob { label, op: Some(op), total, done, cancel, rx, before: tags::snapshot() });
     }
 
     /// Lance l'analyse : chaque fichier est comparé au fichier de règles (dossiers,
@@ -1949,6 +1954,52 @@ impl FileManager {
             ctx.request_repaint();
         });
         self.suggest_job = Some(SuggestJob { total, done, cancel, rx });
+    }
+
+    /// Export : un fichier texte dans le dossier affiché (ou le dossier personnel),
+    /// « arbora-etiquettes-AAAA-MM-JJ.txt ». Il contient des données personnelles :
+    /// à garder pour soi.
+    fn export_tags(&mut self) {
+        let home = dirs::home_dir();
+        let dir = if self.current.is_dir() && !self.is_virtual() { self.current.clone() } else { home.clone().unwrap_or_default() };
+        let (text, n) = tags::export_text(home.as_deref());
+        let name = format!("{}-{}.txt", tags::EXPORT_PREFIX, chrono::Local::now().format("%Y-%m-%d"));
+        let target = fs_ops::unique_path(&dir, &name);
+        match fs::write(&target, text) {
+            Ok(()) => {
+                self.info(tf!("{} éléments exportés dans « {} »", n, name_of(&target)));
+                if dir == self.current {
+                    self.reload();
+                    self.select_if_present(target);
+                }
+            }
+            Err(e) => self.error(tf!("Impossible d'exporter les étiquettes : {}", e)),
+        }
+    }
+
+    /// Import en arrière-plan, comme un renommage : progression, Annuler, Ctrl+Z
+    fn import_tags(&mut self, p: &Path) {
+        if self.tag_job.is_some() {
+            self.error(t!("Une opération sur les étiquettes est déjà en cours"));
+            return;
+        }
+        let home = dirs::home_dir();
+        let Some(e) = fs::read_to_string(p).ok().and_then(|t| tags::parse_export(&t, home.as_deref())) else {
+            self.error(t!("Ce fichier n'est pas un export d'étiquettes d'Arbora"));
+            return;
+        };
+        let before = tags::snapshot();
+        let done = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (tx, rx) = mpsc::channel();
+        let (d, c, ctx) = (done.clone(), cancel.clone(), self.ctx.clone());
+        let total = e.items.len();
+        std::thread::spawn(move || {
+            let _ = tx.send(tags::import(&e, &c, &d));
+            ctx.request_repaint();
+        });
+        let label = tf!("Import des étiquettes de « {} »", short_middle(&name_of(p), 32));
+        self.tag_job = Some(TagJob { label, op: None, total, done, cancel, rx, before });
     }
 
     fn poll_suggest(&mut self) {
@@ -2069,8 +2120,8 @@ impl FileManager {
         let Some(j) = &self.tag_job else { return };
         let Ok(r) = j.rx.try_recv() else { return };
         let j = self.tag_job.take().unwrap();
-        if !r.cancelled {
-            tags::finish(&j.op);
+        if let (Some(op), false) = (&j.op, r.cancelled) {
+            tags::finish(op);
         }
         let n = r.items.len();
         if n > 0 || !r.cancelled {
@@ -2084,17 +2135,21 @@ impl FileManager {
         }
         if r.cancelled {
             self.info(tf!("Opération arrêtée après {} éléments (Ctrl+Z pour revenir en arrière)", n));
+        } else if j.op.is_none() {
+            self.info(tf!("Étiquettes importées sur {} éléments, {} introuvables sur cet ordinateur (Ctrl+Z pour annuler)", n, r.missing));
         } else if r.errors.is_empty() {
             self.info(tf!("Étiquettes changées sur {} éléments (Ctrl+Z pour annuler)", n));
         }
         // Vue de l'étiquette renommée ou supprimée : on suit, ou on en sort
         if let Some(cur) = tags::tag_of_path(&self.current) {
-            if tags::same(&cur, j.op.name()) && !r.cancelled {
-                match &j.op {
-                    tags::TagOp::Rename(_, to) => self.navigate(tags::tag_path(to)),
-                    tags::TagOp::Delete(_) => {
-                        if let Some(h) = dirs::home_dir() {
-                            self.navigate(h);
+            if let (Some(op), false) = (&j.op, r.cancelled) {
+                if tags::same(&cur, op.name()) {
+                    match op {
+                        tags::TagOp::Rename(_, to) => self.navigate(tags::tag_path(to)),
+                        tags::TagOp::Delete(_) => {
+                            if let Some(h) = dirs::home_dir() {
+                                self.navigate(h);
+                            }
                         }
                     }
                 }
@@ -2130,6 +2185,7 @@ impl FileManager {
         let mut next: Option<MgrStep> = None;
         let mut color: Option<(String, u8)> = None;
         let mut hide: Option<(String, bool)> = None;
+        let mut export = false;
         let answer = dialog::alert(
             ctx,
             &self.palette,
@@ -2211,8 +2267,22 @@ impl FileManager {
                 });
                 ui.add_space(4.0);
                 ui.label(RichText::new(t!("Une étiquette masquée reste sur les fichiers, mais n'apparaît plus dans Arbora.")).weak().small());
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(4.0);
+                if ui.button(t!("Exporter les étiquettes")).clicked() {
+                    export = true;
+                }
+                ui.label(
+                    RichText::new(t!("Le fichier va dans le dossier affiché. Pour importer : clic droit sur ce fichier, puis « Importer ces étiquettes ». Il contient des données personnelles."))
+                        .weak()
+                        .small(),
+                );
             },
         );
+        if export {
+            self.export_tags();
+        }
         if let Some((n, c)) = color {
             tags::set_color(&n, c);
         }
@@ -3526,6 +3596,8 @@ impl FileManager {
                 let paths = if p.is_dir() && p == self.current { vec![p] } else { self.targets(&p) };
                 self.start_suggest(paths);
             }
+            Action::ExportTags => self.export_tags(),
+            Action::ImportTags(p) => self.import_tags(&p),
             Action::CancelSuggest => {
                 if let Some(j) = &self.suggest_job {
                     j.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -7628,6 +7700,9 @@ fn item_menu(ui: &mut egui::Ui, e: &Entry, m: &MenuInfo, actions: &mut Vec<Actio
     }
     if mitem(ui, t!("Suggérer des étiquettes…"), "", true) {
         actions.push(Action::SuggestTags(p.clone()));
+    }
+    if !e.is_dir && e.name.starts_with(tags::EXPORT_PREFIX) && e.name.ends_with(".txt") && mitem(ui, t!("Importer ces étiquettes"), "", true) {
+        actions.push(Action::ImportTags(p.clone()));
     }
     let star = if m.starred { t!("Retirer des favoris") } else { t!("Ajouter aux favoris") };
     if mitem(ui, star, "", true) {

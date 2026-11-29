@@ -390,6 +390,13 @@ entiers (`has_word`). Dans une facette exclusive (« Type »), seule la meilleur
 suggestion est cochée d'avance. L'analyse tourne dans un fil (`SuggestJob`) ; la
 vérification (`SuggestReview`) écrit directement et empile un `Undo::Tags`.
 
+Export et import : `export_text` écrit un en-tête reconnaissable, les lignes `D` et
+`H`, puis `T chemin étiquettes` pour chaque élément de l'index relu sur le disque ;
+`portable` remplace le dossier personnel par « ~ ». `parse_export` refuse un fichier
+sans l'en-tête. `import` tourne dans le fil d'un `TagJob` (`op: None`) : il ajoute les
+étiquettes sans en retirer, compte les absents (`Applied::missing`) et renvoie les
+étiquettes d'avant pour Ctrl+Z.
+
 La vue d'une étiquette est un emplacement virtuel `tag:///nom` (`tags::tag_path`),
 traité comme Favoris : `reload_inner` relit chaque élément de `tags::find` et écarte
 ceux qui n'ont plus l'étiquette. `ops::copy_progress` appelle `tags::copy` après chaque
