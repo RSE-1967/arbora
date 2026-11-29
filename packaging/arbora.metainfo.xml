@@ -95,6 +95,11 @@
     <display_length compare="ge">720</display_length>
   </requires>
   <releases>
+    <release version="1.4.0" date="2026-11-29">
+      <description>
+        <p>When a pasted or moved item already exists, Arbora asks whether to replace, merge, keep both, skip or cancel.</p>
+      </description>
+    </release>
     <release version="1.3.0" date="2026-11-28">
       <description>
         <p>New name: Arbora. Settings, bookmarks and SharePoint drives from RSE-FS are kept.</p>

@@ -110,13 +110,23 @@ pub fn alert(ctx: &egui::Context, pal: &Palette, a: &Alert, content: impl FnOnce
                     content(ui);
                     ui.add_space(10.0);
 
-                    // Boutons côte à côte, de même largeur
+                    // Boutons côte à côte, de même largeur ; empilés sur toute la
+                    // largeur si un libellé ne tient pas (comme AdwAlertDialog)
                     let n = a.buttons.len().max(1) as f32;
                     let gap = 12.0;
                     let w = (WIDTH - gap * (n - 1.0)) / n;
-                    let (row, _) = ui.allocate_exact_size(vec2(WIDTH, 40.0), Sense::hover());
+                    let font = FontId::proportional(body_size);
+                    let widest = a
+                        .buttons
+                        .iter()
+                        .map(|(l, _)| ui.fonts(|f| f.layout_no_wrap(l.to_string(), font.clone(), text).size().x))
+                        .fold(0.0_f32, f32::max);
+                    let stacked = widest + 24.0 > w;
+                    let (bw, rows) = if stacked { (WIDTH, n) } else { (w, 1.0) };
+                    let (row, _) = ui.allocate_exact_size(vec2(WIDTH, 40.0 * rows + 8.0 * (rows - 1.0)), Sense::hover());
                     for (i, (label, look)) in a.buttons.iter().enumerate() {
-                        let r = Rect::from_min_size(row.min + vec2(i as f32 * (w + gap), 0.0), vec2(w, 40.0));
+                        let at = if stacked { vec2(0.0, i as f32 * 48.0) } else { vec2(i as f32 * (w + gap), 0.0) };
+                        let r = Rect::from_min_size(row.min + at, vec2(bw, 40.0));
                         let resp = ui.interact(r, ui.id().with(("bouton", i)), Sense::click());
                         let (fill, fg) = match look {
                             Look::Normal => (text.gamma_multiply(0.10), text),
@@ -134,8 +144,7 @@ pub fn alert(ctx: &egui::Context, pal: &Palette, a: &Alert, content: impl FnOnce
                             fill
                         };
                         ui.painter().rect_filled(r, 10.0, fill);
-                        let font = FontId::proportional(body_size);
-                        let g = ui.fonts(|f| f.layout_no_wrap(label.to_string(), font, fg));
+                        let g = ui.fonts(|f| f.layout_no_wrap(label.to_string(), font.clone(), fg));
                         let p = r.center() - g.size() / 2.0;
                         ui.painter().galley(p + vec2(0.5 / ui.ctx().pixels_per_point().max(1.0), 0.0), g.clone(), fg);
                         ui.painter().galley(p, g, fg);

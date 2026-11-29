@@ -210,6 +210,23 @@ Déplacer vers…,
 Copier vers…, Dupliquer, Renommer, Compresser, Ajouter aux favoris, Ajouter aux signets,
 Mettre à la corbeille, Propriétés. Dans la corbeille : Restaurer, Supprimer définitivement.
 
+**Noms en double.** Quand on colle, glisse ou déplace un élément vers un dossier qui
+contient déjà un élément du même nom, Arbora demande quoi faire, comme Nautilus :
+
+- Remplacer : l'élément existant part à la corbeille, le nouveau prend sa place ;
+- Fusionner (deux dossiers) : le contenu est ajouté au dossier existant, les fichiers
+  du même nom sont remplacés ;
+- Garder les deux : la copie prend le nom proposé, « rapport (2).docx » par exemple,
+  qu'on peut modifier dans la boîte ;
+- Ignorer : cet élément n'est pas copié, les autres le sont ;
+- Annuler : rien n'est copié.
+
+La boîte indique la taille et la date des deux éléments. Avec plusieurs conflits, la
+case « Appliquer aux … conflits » règle tous les suivants de la même façon. Coller un
+fichier dans son propre dossier ne pose pas de question : la copie s'appelle « nom (2) ».
+Après un remplacement ou une fusion, Ctrl+Z n'annule pas l'opération, pour ne pas
+toucher à ce qui était déjà là ; l'élément remplacé reste récupérable dans la corbeille.
+
 Dans la barre latérale, chaque emplacement propose Ouvrir, Ouvrir dans un nouvel onglet
 et Ouvrir dans une nouvelle fenêtre, puis selon le cas :
 

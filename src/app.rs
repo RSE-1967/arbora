@@ -122,6 +122,33 @@ struct Clip {
     cut: bool,
 }
 
+/// Noms en double lors d'une copie ou d'un déplacement : les conflits sont posés un
+/// par un (remplacer, garder les deux, ignorer, annuler), puis l'opération démarre
+struct Conflicts {
+    kind: ops::OpKind,
+    undo: bool,
+    dir: PathBuf,
+    /// Source et destination ; `None` = conflit pas encore réglé
+    items: Vec<(PathBuf, Option<PathBuf>)>,
+    /// Destinations existantes à remplacer (corbeille avant l'opération)
+    replace: Vec<PathBuf>,
+    /// « Appliquer à tous les conflits »
+    all: bool,
+    /// Nom proposé pour « Garder les deux », modifiable
+    name: String,
+    /// Conflit pour lequel `name` a été préparé
+    name_for: Option<usize>,
+    focus: bool,
+}
+
+/// Réponse à un conflit de noms
+#[derive(Clone, Copy, PartialEq)]
+enum Resolve {
+    Skip,
+    KeepBoth,
+    Replace,
+}
+
 /// « Ouvrir avec une autre application »
 struct OpenDialog {
     files: Vec<PathBuf>,
@@ -469,6 +496,7 @@ pub struct FileManager {
 
     new_dialog: Option<NewDialog>,
     rename: Option<RenameDialog>,
+    conflicts: Option<Conflicts>,
     confirm_delete: Option<Vec<PathBuf>>,
     clipboard: Option<Clip>,
     path_edit: Option<String>,
@@ -714,6 +742,7 @@ impl FileManager {
             preview: None,
             new_dialog: None,
             rename: None,
+            conflicts: None,
             confirm_delete: None,
             clipboard: None,
             path_edit: None,
@@ -2096,13 +2125,36 @@ impl FileManager {
         if keep.is_empty() {
             return;
         }
-        let items = ops::plan(&keep, &dir);
-        self.start_items(kind, items, undo);
+        let items = ops::plan_conflicts(&keep, &dir);
+        if items.iter().all(|(_, d)| d.is_some()) {
+            let items = items.into_iter().filter_map(|(s, d)| Some((s, d?))).collect();
+            self.start_items(kind, items, undo);
+        } else {
+            self.conflicts = Some(Conflicts {
+                kind,
+                undo,
+                dir,
+                items,
+                replace: Vec::new(),
+                all: false,
+                name: String::new(),
+                name_for: None,
+                focus: true,
+            });
+        }
     }
 
     fn start_items(&mut self, kind: ops::OpKind, items: Vec<(PathBuf, PathBuf)>, undo: bool) {
+        self.start_replacing(kind, items, Vec::new(), undo);
+    }
+
+    /// Lance l'opération ; les destinations de `replace` sont d'abord mises à la corbeille
+    fn start_replacing(&mut self, kind: ops::OpKind, items: Vec<(PathBuf, PathBuf)>, replace: Vec<PathBuf>, undo: bool) {
+        if items.is_empty() {
+            return;
+        }
         let c = self.ctx.clone();
-        let run = ops::start(kind, items, move || c.request_repaint());
+        let run = ops::start(kind, items, replace, move || c.request_repaint());
         self.jobs.push(Job { run, undo });
     }
 
@@ -2869,6 +2921,7 @@ impl FileManager {
         let dialog_open =
             self.new_dialog.is_some()
                 || self.rename.is_some()
+                || self.conflicts.is_some()
                 || self.confirm_delete.is_some()
                 || self.cred_dialog.is_some()
                 || self.connect.is_some()
@@ -4501,6 +4554,120 @@ impl FileManager {
         }
     }
 
+    /// Boîte « Remplacer « x » ? » pour le premier conflit non réglé
+    fn conflicts_ui(&mut self, ctx: &egui::Context) {
+        let Some(mut c) = self.conflicts.take() else {
+            return;
+        };
+        let Some(i) = c.items.iter().position(|(_, d)| d.is_none()) else {
+            // Tout est réglé : l'opération démarre
+            let items = c.items.into_iter().filter_map(|(s, d)| Some((s, d?))).collect();
+            self.start_replacing(c.kind, items, c.replace, c.undo);
+            return;
+        };
+        let src = c.items[i].0.clone();
+        let name = name_of(&src);
+        let existing = c.dir.join(&name);
+        if c.name_for != Some(i) {
+            c.name = name_of(&ops::free_path(&c.dir, &name, &planned(&c.items)));
+            c.name_for = Some(i);
+            c.focus = false;
+        }
+        let left = c.items.iter().filter(|(_, d)| d.is_none()).count();
+        let merge = src.is_dir() && existing.is_dir();
+        let short = short_middle(&name, 40);
+        let heading = if merge { tf!("Fusionner le dossier « {} » ?", short) } else { tf!("Remplacer « {} » ?", short) };
+        let where_ = name_of(&c.dir);
+        let body = if merge {
+            tf!("Un dossier du même nom existe déjà dans « {} ». Les éléments copiés y sont ajoutés, les fichiers du même nom sont remplacés.", where_)
+        } else if existing.is_dir() {
+            tf!("Un dossier du même nom existe déjà dans « {} ». Le remplacer le met à la corbeille.", where_)
+        } else {
+            tf!("Un fichier du même nom existe déjà dans « {} ». Le remplacer le met à la corbeille.", where_)
+        };
+        let replace_label = if merge { t!("Fusionner") } else { t!("Remplacer") };
+        let replace_look = if merge { dialog::Look::Suggested } else { dialog::Look::Destructive };
+        let describe = |p: &Path| -> String {
+            match fs::metadata(p) {
+                Ok(m) if m.is_dir() => match fs_ops::count_children(p, true) {
+                    Some(n) => tf!("Dossier, {} éléments, modifié le {}", n, fs_ops::format_time(m.modified().ok())),
+                    None => tf!("Dossier, modifié le {}", fs_ops::format_time(m.modified().ok())),
+                },
+                Ok(m) => tf!("{}, modifié le {}", fs_ops::human_size(m.len()), fs_ops::format_time(m.modified().ok())),
+                Err(_) => String::new(),
+            }
+        };
+        let (old_info, new_info) = (describe(&existing), describe(&src));
+        let mut all = c.all;
+        let answer = dialog::alert(
+            ctx,
+            &self.palette,
+            &dialog::Alert {
+                id: "conflit",
+                heading: &heading,
+                body: &body,
+                buttons: &[
+                    (t!("Annuler"), dialog::Look::Normal),
+                    (t!("Ignorer"), dialog::Look::Normal),
+                    (t!("Garder les deux"), dialog::Look::Normal),
+                    (replace_label, replace_look),
+                ],
+                cancel: 0,
+                default: Some(2),
+            },
+            |ui| {
+                ui.label(RichText::new(tf!("Existant : {}", old_info)).weak());
+                ui.label(RichText::new(tf!("Nouveau : {}", new_info)).weak());
+                ui.add_space(6.0);
+                ui.label(t!("Nom de la copie, si vous gardez les deux :"));
+                dialog::entry(ui, &mut c.name, &mut c.focus, t!("Nouveau nom"));
+                if left > 1 {
+                    ui.checkbox(&mut all, tf!("Appliquer aux {} conflits", left));
+                }
+                ui.add_space(4.0);
+            },
+        );
+        c.all = all;
+        let choice = match answer {
+            Some(0) => {
+                self.info(t!("Opération annulée"));
+                return;
+            }
+            Some(1) => Resolve::Skip,
+            Some(2) => Resolve::KeepBoth,
+            Some(3) => Resolve::Replace,
+            _ => {
+                self.conflicts = Some(c);
+                return;
+            }
+        };
+        // Nom choisi pour « Garder les deux » (conflit affiché seulement)
+        if choice == Resolve::KeepBoth {
+            let n = c.name.trim().to_string();
+            let target = c.dir.join(&n);
+            if n.is_empty() || n.contains('/') || n.contains('\\') {
+                self.error(t!("Nom invalide"));
+                self.conflicts = Some(c);
+                return;
+            }
+            if fs::symlink_metadata(&target).is_ok() || planned(&c.items).contains(&target) {
+                self.error(tf!("« {} » existe déjà", n));
+                self.conflicts = Some(c);
+                return;
+            }
+            c.items[i].1 = Some(target);
+        } else {
+            resolve(&mut c, i, choice);
+        }
+        if c.all {
+            while let Some(j) = c.items.iter().position(|(_, d)| d.is_none()) {
+                resolve(&mut c, j, choice);
+            }
+        }
+        self.conflicts = Some(c);
+        ctx.request_repaint();
+    }
+
     fn confirm_ui(&mut self, ctx: &egui::Context) {
         let Some(paths) = self.confirm_delete.clone() else {
             return;
@@ -4781,6 +4948,7 @@ impl eframe::App for FileManager {
         self.quicklook_window(ctx, &mut actions);
         self.new_dialog_ui(ctx);
         self.rename_ui(ctx);
+        self.conflicts_ui(ctx);
         self.confirm_ui(ctx);
         self.cred_ui(ctx);
         self.connect_ui(ctx);
@@ -7085,6 +7253,40 @@ fn resize_edges(ctx: &egui::Context) {
 }
 
 /// « un_nom_tres_long_de_fichier.pdf » -> « un_nom_tres_l…fichier.pdf »
+/// Destinations déjà prévues dans un plan avec conflits
+fn planned(items: &[(PathBuf, Option<PathBuf>)]) -> Vec<PathBuf> {
+    items.iter().filter_map(|(_, d)| d.clone()).collect()
+}
+
+/// Règle le conflit `i` : ignoré (retiré du plan), copie sous un nom libre, ou
+/// remplacement. Remplacer un dossier par un dossier le fusionne ; un élément qui
+/// contient la source (dossier parent) ne peut pas être remplacé : on garde les deux.
+fn resolve(c: &mut Conflicts, i: usize, choice: Resolve) {
+    let src = c.items[i].0.clone();
+    let name = name_of(&src);
+    let existing = c.dir.join(&name);
+    match choice {
+        Resolve::Skip => {
+            c.items.remove(i);
+        }
+        // Ctrl+Z annulerait aussi ce qui était déjà là (contenu fusionné, élément
+        // remplacé) : pas d'annulation pour cette opération
+        Resolve::Replace if src.is_dir() && existing.is_dir() => {
+            c.undo = false;
+            c.items[i].1 = Some(existing);
+        }
+        Resolve::Replace if !src.starts_with(&existing) => {
+            c.undo = false;
+            c.replace.push(existing.clone());
+            c.items[i].1 = Some(existing);
+        }
+        _ => {
+            let free = ops::free_path(&c.dir, &name, &planned(&c.items));
+            c.items[i].1 = Some(free);
+        }
+    }
+}
+
 fn short_middle(name: &str, max: usize) -> String {
     let chars: Vec<char> = name.chars().collect();
     if chars.len() <= max {

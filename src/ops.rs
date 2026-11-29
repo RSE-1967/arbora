@@ -110,8 +110,10 @@ fn remove_all(p: &Path) -> io::Result<()> {
     }
 }
 
-/// Exécute l'opération (dans le fil appelant)
-pub fn run(kind: OpKind, items: &[(PathBuf, PathBuf)], progress: &AtomicU64, cancel: &AtomicBool) -> OpResult {
+/// Exécute l'opération (dans le fil appelant). Les destinations de `replace`
+/// (choix « Remplacer ») partent d'abord à la corbeille, ou sont supprimées si la
+/// corbeille n'est pas disponible à cet endroit.
+pub fn run(kind: OpKind, items: &[(PathBuf, PathBuf)], replace: &[PathBuf], progress: &AtomicU64, cancel: &AtomicBool) -> OpResult {
     let mut r = OpResult::default();
     for (src, dst) in items {
         if cancel.load(Ordering::Relaxed) {
@@ -121,6 +123,17 @@ pub fn run(kind: OpKind, items: &[(PathBuf, PathBuf)], progress: &AtomicU64, can
         if src.is_dir() && dst.starts_with(src) {
             r.errors.push(tf!("« {} » ne peut pas aller dans lui-même", crate::fs_ops::name_of(src)));
             continue;
+        }
+        if replace.contains(dst) && fs::symlink_metadata(dst).is_ok() {
+            // Les tests ne remplissent pas la vraie corbeille
+            #[cfg(not(test))]
+            let gone = crate::fs_ops::move_to_trash(dst).map(|_| ()).or_else(|_| remove_all(dst));
+            #[cfg(test)]
+            let gone = remove_all(dst);
+            if let Err(e) = gone {
+                r.errors.push(tf!("Impossible de remplacer « {} » : {}", crate::fs_ops::name_of(dst), e));
+                continue;
+            }
         }
         let res = match kind {
             OpKind::Copy => copy_progress(src, dst, progress, cancel),
@@ -145,7 +158,8 @@ pub fn run(kind: OpKind, items: &[(PathBuf, PathBuf)], progress: &AtomicU64, can
 }
 
 /// Lance l'opération dans un fil séparé. `notify` est appelé à la fin (rafraîchir l'écran).
-pub fn start(kind: OpKind, items: Vec<(PathBuf, PathBuf)>, notify: impl Fn() + Send + 'static) -> Running {
+/// `replace` : destinations existantes à remplacer (voir `run`).
+pub fn start(kind: OpKind, items: Vec<(PathBuf, PathBuf)>, replace: Vec<PathBuf>, notify: impl Fn() + Send + 'static) -> Running {
     let label = match (kind, items.len()) {
         (OpKind::Copy, 1) => tf!("Copie de « {} »", crate::fs_ops::name_of(&items[0].0)),
         (OpKind::Move, 1) => tf!("Déplacement de « {} »", crate::fs_ops::name_of(&items[0].0)),
@@ -164,14 +178,56 @@ pub fn start(kind: OpKind, items: Vec<(PathBuf, PathBuf)>, notify: impl Fn() + S
             let sources: Vec<PathBuf> = items.iter().map(|(s, _)| s.clone()).collect();
             t.store(total_size(&sources).max(1), Ordering::Relaxed);
         }
-        let r = run(kind, &items, &p, &c);
+        let r = run(kind, &items, &replace, &p, &c);
         let _ = tx.send(r);
         notify();
     });
     Running { kind, label, total, progress, cancel, rx }
 }
 
+/// Conflits de noms : chaque source avec sa destination dans `dir`, ou `None` si un
+/// élément du même nom y existe déjà (à demander : remplacer, garder les deux…).
+/// Copier un élément dans son propre dossier n'est pas un conflit : la copie prend
+/// directement le nom « nom (2) ».
+pub fn plan_conflicts(sources: &[PathBuf], dir: &Path) -> Vec<(PathBuf, Option<PathBuf>)> {
+    let mut taken: Vec<PathBuf> = Vec::new();
+    let mut v = Vec::new();
+    for s in sources {
+        let name = crate::fs_ops::name_of(s);
+        let d = dir.join(&name);
+        let exists = fs::symlink_metadata(&d).is_ok();
+        let dst = if exists && d == *s {
+            Some(free_path(dir, &name, &taken))
+        } else if exists || taken.contains(&d) {
+            None
+        } else {
+            Some(d)
+        };
+        if let Some(d) = &dst {
+            taken.push(d.clone());
+        }
+        v.push((s.clone(), dst));
+    }
+    v
+}
+
+/// Chemin libre dans `dir` (« nom (2).ext »…), en évitant aussi `taken`
+pub fn free_path(dir: &Path, name: &str, taken: &[PathBuf]) -> PathBuf {
+    let (stem, ext) = match name.rfind('.') {
+        Some(i) if i > 0 => (&name[..i], &name[i..]),
+        _ => (name, ""),
+    };
+    let mut d = dir.join(name);
+    let mut n = 2;
+    while fs::symlink_metadata(&d).is_ok() || taken.contains(&d) {
+        d = dir.join(format!("{stem} ({n}){ext}"));
+        n += 1;
+    }
+    d
+}
+
 /// Destinations libres dans `dir` pour chaque source (« nom (2).ext » si besoin)
+#[allow(dead_code)]
 pub fn plan(sources: &[PathBuf], dir: &Path) -> Vec<(PathBuf, PathBuf)> {
     let mut taken: Vec<PathBuf> = Vec::new();
     sources
@@ -246,7 +302,7 @@ mod tests {
         assert_eq!(items[0].1, dest.join("src"));
         let p = AtomicU64::new(0);
         let c = AtomicBool::new(false);
-        let r = run(OpKind::Copy, &items, &p, &c);
+        let r = run(OpKind::Copy, &items, &[], &p, &c);
         assert!(r.errors.is_empty(), "{:?}", r.errors);
         assert_eq!(p.load(Ordering::Relaxed), 3_000_007);
         assert_eq!(fs::read(dest.join("src/sous/b.txt")).unwrap(), b"bonjour");
@@ -257,17 +313,17 @@ mod tests {
 
         // Déplacement sur le même disque
         let items = plan(&[src.join("a.txt")], &dest);
-        let r = run(OpKind::Move, &items, &AtomicU64::new(0), &c);
+        let r = run(OpKind::Move, &items, &[], &AtomicU64::new(0), &c);
         assert_eq!(r.done.len(), 1);
         assert!(!src.join("a.txt").exists() && dest.join("a.txt").exists());
 
         // Un dossier ne va pas dans lui-même
-        let r = run(OpKind::Move, &[(src.clone(), src.join("sous/src"))], &AtomicU64::new(0), &c);
+        let r = run(OpKind::Move, &[(src.clone(), src.join("sous/src"))], &[], &AtomicU64::new(0), &c);
         assert_eq!(r.errors.len(), 1);
 
         // Interruption
         let stop = AtomicBool::new(true);
-        let r = run(OpKind::Copy, &plan(&[dest.join("a.txt")], &d), &AtomicU64::new(0), &stop);
+        let r = run(OpKind::Copy, &plan(&[dest.join("a.txt")], &d), &[], &AtomicU64::new(0), &stop);
         assert!(r.cancelled);
         let _ = fs::remove_dir_all(&d);
     }
@@ -278,6 +334,44 @@ mod tests {
         let v = plan(&[PathBuf::from("/x/a.txt"), PathBuf::from("/y/a.txt")], &d);
         assert_eq!(v[0].1, d.join("a.txt"));
         assert_eq!(v[1].1, d.join("a (2).txt"));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn conflits_remplacer_fusionner() {
+        let d = tmp("conflits");
+        let (a, b) = (d.join("a"), d.join("b"));
+        fs::create_dir_all(a.join("doss")).unwrap();
+        fs::create_dir_all(b.join("doss")).unwrap();
+        fs::write(a.join("f.txt"), b"nouveau").unwrap();
+        fs::write(b.join("f.txt"), b"ancien").unwrap();
+        fs::write(a.join("doss/x.txt"), b"x").unwrap();
+        fs::write(b.join("doss/y.txt"), b"y").unwrap();
+        fs::write(a.join("libre.txt"), b"l").unwrap();
+
+        // Conflits détectés, élément libre prévu tel quel
+        let v = plan_conflicts(&[a.join("f.txt"), a.join("doss"), a.join("libre.txt")], &b);
+        assert_eq!(v[0].1, None);
+        assert_eq!(v[1].1, None);
+        assert_eq!(v[2].1, Some(b.join("libre.txt")));
+        // Copie dans son propre dossier : pas de question, « f (2).txt »
+        let v = plan_conflicts(&[a.join("f.txt")], &a);
+        assert_eq!(v[0].1, Some(a.join("f (2).txt")));
+        assert_eq!(free_path(&b, "f.txt", &[b.join("f (2).txt")]), b.join("f (3).txt"));
+
+        // Remplacer un fichier, fusionner un dossier
+        let c = AtomicBool::new(false);
+        let items = vec![(a.join("f.txt"), b.join("f.txt")), (a.join("doss"), b.join("doss"))];
+        let r = run(OpKind::Copy, &items, &[b.join("f.txt")], &AtomicU64::new(0), &c);
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert_eq!(fs::read(b.join("f.txt")).unwrap(), b"nouveau");
+        assert!(b.join("doss/x.txt").exists() && b.join("doss/y.txt").exists());
+
+        // Fusion par déplacement : le dossier source disparaît, le contenu est réuni
+        fs::write(a.join("doss/z.txt"), b"z").unwrap();
+        let r = run(OpKind::Move, &[(a.join("doss"), b.join("doss"))], &[], &AtomicU64::new(0), &c);
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert!(!a.join("doss").exists() && b.join("doss/z.txt").exists() && b.join("doss/y.txt").exists());
         let _ = fs::remove_dir_all(&d);
     }
 }

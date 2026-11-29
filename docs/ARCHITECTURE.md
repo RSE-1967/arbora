@@ -116,7 +116,7 @@ bouton Annuler lève un drapeau atomique que la copie vérifie à chaque mégaoc
 | `i18n.rs` | langue du système, macros `t!` et `tf!`, dates et tailles traduites | oui |
 | `i18n/table.rs` | table des traductions (français, anglais, allemand, italien) | |
 | `app.rs` | interface complète, actions, onglets, glisser-déposer, annulation | |
-| `ops.rs` | copies et déplacements en arrière-plan, plan des noms, annulation | oui |
+| `ops.rs` | copies et déplacements en arrière-plan, conflits de noms, annulation | oui |
 | `fs_ops.rs` | lecture des dossiers, corbeille, copie, ZIP, ouverture | |
 | `natural.rs` | tri naturel et clé de recherche sans accents | oui |
 | `kinds.rs` | types de fichiers d'après l'extension | |
@@ -308,6 +308,18 @@ puis `Applications\<exe>` et `App Paths`. Les applications du Store (AppX) sont
 laissées à la boîte de Windows. `open_file` passe par l'association avant
 `fs_ops::open_default`. L'analyse (sortie de `reg`, %1, %VAR%, noms) est testée sous
 Linux.
+
+### Conflits de noms
+
+`ops::plan_conflicts` associe chaque source à sa destination, ou à `None` quand le
+nom est déjà pris. S'il y a des `None`, `transfer` ne lance rien et ouvre la boîte
+`conflicts_ui` (struct `Conflicts`), qui règle les conflits un par un ou tous d'un
+coup. Remplacer ajoute la destination à `replace` : le fil de copie la met à la
+corbeille (ou la supprime si la corbeille n'est pas disponible) juste avant de copier.
+Fusionner garde la destination telle quelle : la copie récursive crée les dossiers
+manquants et écrase les fichiers du même nom ; un déplacement qui ne peut pas
+renommer sur place passe par copie puis suppression. Ces deux choix coupent
+l'annulation de l'opération (Ctrl+Z supprimerait aussi l'ancien contenu).
 
 ### Disques SharePoint
 
