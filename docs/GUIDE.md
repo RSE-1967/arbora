@@ -245,8 +245,10 @@ modifie le même réglage que GNOME. Le terminal est celui de
 ### Copier, couper, confirmer
 
 Un élément copié (Ctrl+C) reçoit une pastille de copie sur son icône. Un élément coupé
-(Ctrl+X) apparaît pâli, avec une pastille à ciseaux. La pastille reste jusqu'au collage
-ou jusqu'à une nouvelle copie.
+(Ctrl+X) apparaît pâli, avec une pastille à ciseaux. La pastille reste jusqu'au collage,
+jusqu'à une nouvelle copie ou jusqu'à Échap, qui annule la copie ou la coupe sans
+toucher au fichier. Coller dans le même dossier crée directement « nom (2) » après
+Ctrl+C, et ne fait rien après Ctrl+X : le fichier y est déjà.
 
 Les questions (supprimer définitivement, vider la corbeille, renommer, compresser)
 s'affichent comme dans GNOME : la fenêtre s'assombrit et une carte apparaît au centre,
@@ -455,7 +457,7 @@ Journaux de montage : `~/.cache/arbora/sharepoint-<connexion>.log`.
 | Page ↑ / Page ↓ | Page précédente / suivante (PDF, feuilles Excel) |
 | Alt+← / Alt+→ / Alt+↑ | Précédent, suivant, dossier parent |
 | Retour arrière | Précédent |
-| Échap | Désélectionner, fermer l'aperçu, annuler un glisser-déposer |
+| Échap | Fermer l'aperçu, annuler une copie (Ctrl+C, Ctrl+X) ou un glisser-déposer, désélectionner |
 
 ## Langues
 

@@ -3000,6 +3000,10 @@ impl FileManager {
             } else if self.searching || !self.search.is_empty() {
                 self.search.clear();
                 self.searching = false;
+            } else if let Some(clip) = self.clipboard.take() {
+                // Échap après Ctrl+C ou Ctrl+X : on renonce au collage, les pastilles
+                // disparaissent. La sélection reste ; un second Échap la retire.
+                self.info(if clip.cut { t!("Couper annulé") } else { t!("Copier annulé") });
             } else {
                 actions.push(Action::Deselect);
             }

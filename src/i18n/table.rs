@@ -56,6 +56,8 @@ pub const T: &[[&str; 4]] = &[
     ["« {} » n'existe plus", "“{}” no longer exists", "„{}“ existiert nicht mehr", "«{}» non esiste più"],
     ["Impossible de mettre « {} » dans lui-même", "“{}” cannot be put inside itself", "„{}“ kann nicht in sich selbst abgelegt werden", "Impossibile mettere «{}» dentro se stesso"],
     ["Opération annulée", "Operation cancelled", "Vorgang abgebrochen", "Operazione annullata"],
+    ["Copier annulé", "Copy cancelled", "Kopieren abgebrochen", "Copia annullata"],
+    ["Couper annulé", "Cut cancelled", "Ausschneiden abgebrochen", "Taglio annullato"],
     ["« {} » déplacé", "“{}” moved", "„{}“ verschoben", "«{}» spostato"],
     ["« {} » copié", "“{}” copied", "„{}“ kopiert", "«{}» copiato"],
     ["{} éléments déplacés", "{} items moved", "{} Elemente verschoben", "{} elementi spostati"],
