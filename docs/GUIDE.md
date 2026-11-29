@@ -430,6 +430,26 @@ qui serviront à suggérer l'étiquette. Le modèle commenté se trouve dans
 `docs/etiquettes-regles.exemple`. Le fichier est lu au démarrage ; il reste sur
 l'ordinateur et ne fait pas partie du projet.
 
+**Suggérer des étiquettes.** Clic droit sur des fichiers ou un dossier, puis
+« Suggérer des étiquettes… » ; ou clic droit dans le vide d'un dossier, puis
+« Suggérer des étiquettes pour ce dossier… » (sous-dossiers compris, 5000 fichiers au
+plus). Arbora compare chaque fichier au fichier de règles :
+
+- **dossiers** : le fichier est dans un dossier de ce nom (la numérotation « 01.02. »
+  est ignorée) ;
+- **mots** : le mot est dans le nom du fichier ou dans le texte du document (texte,
+  Word, Excel, PowerPoint, LibreOffice ; PDF si `pdftotext` est installé, paquet
+  poppler-utils). Majuscules et accents ne comptent pas, sauf pour les sigles écrits
+  en majuscules dans les règles (« PV », « IBAN ») : « pv » dans une phrase ne les
+  déclenche pas.
+
+L'analyse tourne en arrière-plan, avec une barre de progression et un bouton Annuler.
+Une fenêtre montre ensuite chaque fichier avec ses étiquettes proposées ; le survol
+d'une case dit pourquoi. Sont cochées d'avance toutes les suggestions, sauf dans la
+facette « Type », où seule la plus probable l'est (un document n'a qu'un type).
+« Appliquer » pose les étiquettes cochées, Ctrl+Z les retire. Les étiquettes déjà
+posées ou masquées ne sont pas reproposées.
+
 **Gérer les étiquettes** (menu principal, clic droit sur une étiquette, ou Préférences) liste toutes
 les étiquettes avec le nombre d'éléments connus. Pour chacune :
 

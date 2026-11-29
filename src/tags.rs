@@ -698,9 +698,209 @@ pub fn load_rules(file: Option<PathBuf>) {
 }
 
 /// Règles chargées (pour « Suggérer des étiquettes »)
-#[allow(dead_code)]
 pub fn rules() -> Vec<Rule> {
     store().rules.clone()
+}
+
+// ---------------------------------------------------------------------------
+// Suggestions
+// ---------------------------------------------------------------------------
+
+/// Texte comparable : minuscules, sans accents (« Impôts » → « impots »)
+pub fn fold(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'À' | 'Á' | 'Â' | 'Ã' | 'Ä' | 'Å' => out.push('a'),
+            'ç' | 'Ç' => out.push('c'),
+            'è' | 'é' | 'ê' | 'ë' | 'È' | 'É' | 'Ê' | 'Ë' => out.push('e'),
+            'ì' | 'í' | 'î' | 'ï' | 'Ì' | 'Í' | 'Î' | 'Ï' => out.push('i'),
+            'ñ' | 'Ñ' => out.push('n'),
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'Ò' | 'Ó' | 'Ô' | 'Õ' | 'Ö' => out.push('o'),
+            'ù' | 'ú' | 'û' | 'ü' | 'Ù' | 'Ú' | 'Û' | 'Ü' => out.push('u'),
+            'ÿ' | 'Ÿ' => out.push('y'),
+            'œ' | 'Œ' => out.push_str("oe"),
+            'æ' | 'Æ' => out.push_str("ae"),
+            'ß' => out.push_str("ss"),
+            // Apostrophe typographique : « d’impôt » comme « d'impôt »
+            '’' => out.push('\''),
+            c if c.is_ascii() => out.push(c.to_ascii_lowercase()),
+            c => out.extend(c.to_lowercase()),
+        }
+    }
+    out
+}
+
+/// Nom de dossier sans sa numérotation : « 01.02. Impots » → « Impots »,
+/// « 05-Raiffeisen » → « Raiffeisen »
+pub fn strip_numbering(name: &str) -> &str {
+    let t = name.trim_start_matches(|c: char| c.is_ascii_digit() || matches!(c, '.' | '-' | '_' | ' '));
+    // Un nom fait seulement de chiffres (« 2024 ») reste tel quel
+    if t.is_empty() {
+        name
+    } else {
+        t
+    }
+}
+
+/// `needle` est-il dans `hay` comme mot entier (ou suite de mots) ?
+fn has_word(hay: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return false;
+    }
+    let mut from = 0;
+    while let Some(i) = hay[from..].find(needle) {
+        let start = from + i;
+        let end = start + needle.len();
+        let before = hay[..start].chars().next_back().map_or(true, |c| !c.is_alphanumeric());
+        let after = hay[end..].chars().next().map_or(true, |c| !c.is_alphanumeric());
+        if before && after {
+            return true;
+        }
+        from = start + needle[..].chars().next().map_or(1, |c| c.len_utf8());
+    }
+    false
+}
+
+/// Un sigle (« PV », « CPJU », « IBAN ») ne se cherche qu'en majuscules : « ser »
+/// ou « plt » au milieu d'une phrase ne doivent pas le déclencher
+fn is_acronym(w: &str) -> bool {
+    w.chars().count() >= 2 && w.chars().any(|c| c.is_alphabetic()) && !w.chars().any(|c| c.is_lowercase())
+}
+
+/// Pourquoi une étiquette est suggérée
+#[derive(Clone, Debug, PartialEq)]
+pub enum Why {
+    /// Le fichier est dans un dossier de ce nom
+    Folder(String),
+    /// Le mot est dans le nom du fichier
+    Name(String),
+    /// Le mot est dans le texte du document
+    Text(String),
+}
+
+/// Une étiquette proposée pour un fichier
+#[derive(Clone, Debug, PartialEq)]
+pub struct Suggestion {
+    pub tag: String,
+    pub score: u32,
+    pub why: Why,
+    /// Cochée d'avance dans la fenêtre de vérification
+    pub checked: bool,
+}
+
+/// Facettes dont un fichier ne porte en principe qu'une étiquette : seule la mieux
+/// placée est cochée d'avance, les autres sont proposées sans être cochées
+fn exclusive_facet(facet: &str) -> bool {
+    matches!(fold(facet).as_str(), "type" | "typ" | "tipo")
+}
+
+/// Étiquettes suggérées pour un fichier, d'après le fichier de règles.
+/// Dossier : 3 points ; nom du fichier : 2 ; texte du document : 1 par mot (3 au plus).
+/// `existing` : étiquettes déjà posées (pas reproposées). `text` : texte du document,
+/// s'il a pu être lu. Les étiquettes masquées ne sont pas proposées.
+pub fn suggest(path: &Path, text: Option<&str>, rules: &[Rule], existing: &[String], hidden: &[String]) -> Vec<Suggestion> {
+    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    // Séparateurs courants des noms de fichiers changés en espaces
+    let name_raw: String = stem.chars().map(|c| if matches!(c, '_' | '-' | '.' | '+') { ' ' } else { c }).collect();
+    let name_f = fold(&name_raw);
+    let text_f = text.map(fold);
+    let dirs: Vec<String> = path
+        .parent()
+        .map(|p| p.components().filter_map(|c| c.as_os_str().to_str()).map(|n| fold(strip_numbering(n).trim())).collect())
+        .unwrap_or_default();
+
+    let mut out: Vec<Suggestion> = Vec::new();
+    for r in rules {
+        if existing.iter().any(|t| same(t, &r.name)) || hidden.iter().any(|h| same(h, &r.name)) {
+            continue;
+        }
+        let mut score = 0;
+        let mut why: Option<Why> = None;
+        if let Some(f) = r.folders.iter().find(|f| dirs.iter().any(|d| *d == fold(f.trim()))) {
+            score += 3;
+            why = Some(Why::Folder(f.clone()));
+        }
+        let hit = |w: &str, hay_raw: &str, hay_f: &str| {
+            if is_acronym(w) {
+                has_word(hay_raw, w)
+            } else {
+                has_word(hay_f, &fold(w))
+            }
+        };
+        if let Some(w) = r.words.iter().find(|w| hit(w, &name_raw, &name_f)) {
+            score += 2;
+            why.get_or_insert(Why::Name(w.clone()));
+        }
+        if let (Some(raw), Some(tf)) = (text, &text_f) {
+            let found: Vec<&String> = r.words.iter().filter(|w| hit(w, raw, tf)).take(3).collect();
+            if let Some(w) = found.first() {
+                score += found.len() as u32;
+                why.get_or_insert(Why::Text((*w).clone()));
+            }
+        }
+        if let Some(why) = why {
+            out.push(Suggestion { tag: r.name.clone(), score, why, checked: true });
+        }
+    }
+    // Facette exclusive (Type) : seule la meilleure est cochée
+    let best: HashMap<String, u32> = out.iter().filter(|s| exclusive_facet(facet_of(&s.tag))).fold(HashMap::new(), |mut m, s| {
+        let e = m.entry(fold(facet_of(&s.tag))).or_insert(0);
+        *e = (*e).max(s.score);
+        m
+    });
+    for s in &mut out {
+        let f = facet_of(&s.tag);
+        if exclusive_facet(f) {
+            s.checked = best.get(&fold(f)).map_or(true, |b| s.score >= *b);
+        }
+    }
+    out.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.tag.cmp(&b.tag)));
+    out
+}
+
+/// Fichiers à analyser : les fichiers choisis, et le contenu des dossiers choisis
+/// (sous-dossiers compris, sans les éléments cachés). `max` limite le nombre.
+pub fn files_under(paths: &[PathBuf], max: usize, cancel: &AtomicBool) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut stack: Vec<PathBuf> = Vec::new();
+    for p in paths {
+        if p.is_dir() {
+            stack.push(p.clone());
+        } else {
+            out.push(p.clone());
+        }
+    }
+    while let Some(dir) = stack.pop() {
+        if out.len() >= max || cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with('.') {
+                continue;
+            }
+            match e.file_type() {
+                Ok(t) if t.is_dir() => {
+                    if !SKIP.contains(&name.as_ref()) {
+                        stack.push(e.path());
+                    }
+                }
+                Ok(t) if t.is_file() => out.push(e.path()),
+                _ => {}
+            }
+        }
+    }
+    out.truncate(max);
+    out.sort();
+    out
+}
+
+/// Étiquettes masquées (pour `suggest`, appelé hors du fil d'interface)
+pub fn hidden_list() -> Vec<String> {
+    store().hidden.clone()
 }
 
 /// Écrit les fichiers vus récemment, au plus toutes les deux secondes.
@@ -1180,6 +1380,31 @@ mod tests {
         assert!(g[2].collapsed && !g[0].collapsed);
         assert_eq!(g[3].tags[0].1, "Divers");
         assert_eq!(facet_of("Cours/1re/a"), "Cours");
+    }
+
+    #[test]
+    fn suggestions() {
+        let rules = parse_rules(
+            "[Statut/À traiter]\ndossiers = A traiter\n[Type/Facture]\nmots = facture, IBAN\n[Type/Correspondance]\nmots = lettre\n[Organisme/SER]\nmots = SER\n[Type/PV]\nmots = PV, séance\n",
+        );
+        let p = Path::new("/doc/00. A traiter/2025-03 Facture_Swisscom.pdf");
+        let s = suggest(p, Some("Lettre avec IBAN CH12 et montant"), &rules, &[], &[]);
+        let names: Vec<(&str, bool)> = s.iter().map(|x| (x.tag.as_str(), x.checked)).collect();
+        // Facture : nom (2) + texte (1) ; Correspondance : texte (1), non cochée (Type exclusif)
+        assert_eq!(names, vec![("Statut/À traiter", true), ("Type/Facture", true), ("Type/Correspondance", false)]);
+        assert_eq!(s[0].why, Why::Folder("A traiter".into()));
+        // Sigle : « ser » dans une phrase ne compte pas, « SER » oui
+        let t = suggest(Path::new("/x/note.txt"), Some("il faut le ser rer"), &rules, &[], &[]);
+        assert!(t.is_empty());
+        let t = suggest(Path::new("/x/note.txt"), Some("Comité SER, séance du 3"), &rules, &[], &[]);
+        assert!(t.iter().any(|x| x.tag == "Organisme/SER") && t.iter().any(|x| x.tag == "Type/PV"));
+        // Déjà posée ou masquée : pas reproposée
+        let t = suggest(p, None, &rules, &v(&["statut/à traiter"]), &v(&["Type/Facture"]));
+        assert!(t.is_empty());
+        assert_eq!(strip_numbering("01.02. Impots"), "Impots");
+        assert_eq!(strip_numbering("05-Raiffeisen"), "Raiffeisen");
+        assert_eq!(strip_numbering("2024"), "2024");
+        assert!(has_word("montant du", "montant du") && !has_word("facturation", "facture"));
     }
 
     #[test]

@@ -248,6 +248,20 @@ struct TagJob {
     before: tags::Snapshot,
 }
 
+/// « Suggérer des étiquettes » : analyse en cours (fil séparé)
+struct SuggestJob {
+    total: Arc<std::sync::atomic::AtomicUsize>,
+    done: Arc<std::sync::atomic::AtomicUsize>,
+    cancel: Arc<std::sync::atomic::AtomicBool>,
+    rx: mpsc::Receiver<(usize, Vec<(PathBuf, Vec<tags::Suggestion>)>)>,
+}
+
+/// Suggestions à vérifier : un fichier et ses étiquettes proposées (cochables)
+struct SuggestReview {
+    analysed: usize,
+    items: Vec<(PathBuf, Vec<tags::Suggestion>)>,
+}
+
 /// Dialogue « Étiquettes… » d'un ou de plusieurs éléments
 struct TagDialog {
     paths: Vec<PathBuf>,
@@ -345,6 +359,9 @@ enum Action {
     LeaveTagView,
     /// Replier ou déplier une facette de la barre latérale
     ToggleFacet(String),
+    /// Suggérer des étiquettes pour les éléments ciblés (dossiers : leur contenu)
+    SuggestTags(PathBuf),
+    CancelSuggest,
     Click(PathBuf, bool, bool),
     Context(PathBuf),
     SelectAll,
@@ -645,6 +662,8 @@ pub struct FileManager {
     tag_mgr: Option<MgrStep>,
     /// Opération sur une étiquette en cours, en arrière-plan
     tag_job: Option<TagJob>,
+    suggest_job: Option<SuggestJob>,
+    suggest_review: Option<SuggestReview>,
     /// Barre latérale : groupes d'étiquettes et numéro de version des étiquettes
     tag_side: (u64, Vec<tags::Group>),
     /// Compressions et extractions en cours
@@ -894,6 +913,8 @@ impl FileManager {
             tag_dialog: None,
             tag_mgr: None,
             tag_job: None,
+            suggest_job: None,
+            suggest_review: None,
             tag_side: (0, Vec::new()),
             tasks: Vec::new(),
             archive_ask: None,
@@ -1888,6 +1909,161 @@ impl FileManager {
         self.tag_job = Some(TagJob { label, op, total, done, cancel, rx, before: tags::snapshot() });
     }
 
+    /// Lance l'analyse : chaque fichier est comparé au fichier de règles (dossiers,
+    /// nom, texte du document). Tout se passe dans un fil ; la fenêtre reste libre.
+    fn start_suggest(&mut self, paths: Vec<PathBuf>) {
+        if self.suggest_job.is_some() {
+            self.error(t!("Une recherche de suggestions est déjà en cours"));
+            return;
+        }
+        let rules = tags::rules();
+        if rules.is_empty() {
+            self.error(t!("Aucune règle : créez le fichier de règles des étiquettes (voir le Guide)"));
+            return;
+        }
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        let total = Arc::new(AtomicUsize::new(0));
+        let done = Arc::new(AtomicUsize::new(0));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (tx, rx) = mpsc::channel();
+        let (t, d, c, ctx) = (total.clone(), done.clone(), cancel.clone(), self.ctx.clone());
+        let hidden = tags::hidden_list();
+        std::thread::spawn(move || {
+            // 5000 fichiers au plus par analyse : au-delà, mieux vaut procéder par dossier
+            let files = tags::files_under(&paths, 5000, &c);
+            t.store(files.len(), Ordering::Relaxed);
+            let mut out = Vec::new();
+            for f in &files {
+                if c.load(Ordering::Relaxed) {
+                    break;
+                }
+                let existing = tags::read(f);
+                let text = preview::plain_text(f);
+                let s = tags::suggest(f, text.as_deref(), &rules, &existing, &hidden);
+                if !s.is_empty() {
+                    out.push((f.clone(), s));
+                }
+                d.fetch_add(1, Ordering::Relaxed);
+            }
+            let _ = tx.send((d.load(Ordering::Relaxed), out));
+            ctx.request_repaint();
+        });
+        self.suggest_job = Some(SuggestJob { total, done, cancel, rx });
+    }
+
+    fn poll_suggest(&mut self) {
+        let Some(j) = &self.suggest_job else { return };
+        let Ok((analysed, items)) = j.rx.try_recv() else { return };
+        self.suggest_job = None;
+        if items.is_empty() {
+            self.info(tf!("Aucune suggestion pour {} fichiers", analysed));
+        } else {
+            self.suggest_review = Some(SuggestReview { analysed, items });
+        }
+    }
+
+    /// Vérification des suggestions : une ligne par fichier, une case par étiquette
+    /// proposée (cochée d'avance si la règle est sûre). Rien n'est écrit sans « Appliquer ».
+    fn suggest_review_ui(&mut self, ctx: &egui::Context) {
+        let Some(mut r) = self.suggest_review.take() else { return };
+        let checked: usize = r.items.iter().map(|(_, s)| s.iter().filter(|x| x.checked).count()).sum();
+        let body = tf!("{} fichiers analysés, {} avec des suggestions, {} étiquettes cochées.", r.analysed, r.items.len(), checked);
+        let mut all: Option<bool> = None;
+        let answer = dialog::alert(
+            ctx,
+            &self.palette,
+            &dialog::Alert {
+                id: "suggestions",
+                heading: t!("Étiquettes suggérées"),
+                body: &body,
+                buttons: &[(t!("Annuler"), dialog::Look::Normal), (t!("Appliquer"), dialog::Look::Suggested)],
+                cancel: 0,
+                default: None,
+            },
+            |ui| {
+                ui.horizontal(|ui| {
+                    if ui.button(t!("Tout cocher")).clicked() {
+                        all = Some(true);
+                    }
+                    if ui.button(t!("Tout décocher")).clicked() {
+                        all = Some(false);
+                    }
+                });
+                ui.add_space(4.0);
+                const MAX: usize = 400;
+                egui::ScrollArea::vertical().max_height(380.0).auto_shrink([false, true]).show(ui, |ui| {
+                    for (p, sugg) in r.items.iter_mut().take(MAX) {
+                        let parent = p.parent().map(|x| x.display().to_string()).unwrap_or_default();
+                        ui.label(RichText::new(short_middle(&name_of(p), 44)).strong()).on_hover_text(parent);
+                        ui.horizontal_wrapped(|ui| {
+                            for s in sugg.iter_mut() {
+                                let why = match &s.why {
+                                    tags::Why::Folder(f) => tf!("Dans le dossier « {} »", f),
+                                    tags::Why::Name(w) => tf!("« {} » dans le nom", w),
+                                    tags::Why::Text(w) => tf!("« {} » dans le texte", w),
+                                };
+                                let (dot, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
+                                paint_tag_dot(ui, dot.center(), 4.5, tags::dot_color(&s.tag).unwrap_or(0));
+                                ui.checkbox(&mut s.checked, &s.tag).on_hover_text(why);
+                            }
+                        });
+                        ui.add_space(4.0);
+                    }
+                    if r.items.len() > MAX {
+                        ui.label(RichText::new(tf!("… et {} autres fichiers, avec les suggestions cochées d'avance", r.items.len() - MAX)).weak());
+                    }
+                });
+            },
+        );
+        if let Some(on) = all {
+            for (_, s) in &mut r.items {
+                for x in s.iter_mut() {
+                    x.checked = on;
+                }
+            }
+        }
+        match answer {
+            None => self.suggest_review = Some(r),
+            Some(0) => {}
+            Some(_) => {
+                // Écriture directe (rapide) ; Ctrl+Z remet les étiquettes d'avant
+                let before = tags::snapshot();
+                let mut items = Vec::new();
+                let mut errors = 0;
+                for (p, sugg) in &r.items {
+                    let add: Vec<&tags::Suggestion> = sugg.iter().filter(|s| s.checked).collect();
+                    if add.is_empty() {
+                        continue;
+                    }
+                    let cur = tags::read(p);
+                    let mut next = cur.clone();
+                    for s in add {
+                        if !next.iter().any(|t| tags::same(t, &s.tag)) {
+                            next.push(s.tag.clone());
+                        }
+                    }
+                    if next != cur {
+                        match tags::write(p, &next) {
+                            Ok(()) => items.push((p.clone(), cur)),
+                            Err(e) => {
+                                errors += 1;
+                                if errors <= 5 {
+                                    self.error(tf!("Impossible d'étiqueter « {} » : {}", name_of(p), e));
+                                }
+                            }
+                        }
+                    }
+                }
+                let n = items.len();
+                if n > 0 {
+                    self.push_undo(ops::Undo::Tags(tags::TagUndo { items, before }));
+                    self.info(tf!("Étiquettes changées sur {} éléments (Ctrl+Z pour annuler)", n));
+                }
+                self.after_tags_change();
+            }
+        }
+    }
+
     /// Fin de l'opération en arrière-plan : liste des étiquettes, Ctrl+Z, messages
     fn poll_tag_job(&mut self) {
         let Some(j) = &self.tag_job else { return };
@@ -1931,6 +2107,8 @@ impl FileManager {
     /// des éléments trouvés avant d'appliquer
     fn tag_manager_ui(&mut self, ctx: &egui::Context) {
         self.poll_tag_job();
+        self.poll_suggest();
+        self.suggest_review_ui(ctx);
         let Some(step) = self.tag_mgr.take() else { return };
         let next = match step {
             MgrStep::List(sel) => self.tag_list_ui(ctx, sel),
@@ -3344,6 +3522,15 @@ impl FileManager {
             }
             Action::ManageTags => self.tag_mgr = Some(MgrStep::List(None)),
             Action::ToggleFacet(f) => tags::toggle_collapsed(&f),
+            Action::SuggestTags(p) => {
+                let paths = if p.is_dir() && p == self.current { vec![p] } else { self.targets(&p) };
+                self.start_suggest(paths);
+            }
+            Action::CancelSuggest => {
+                if let Some(j) = &self.suggest_job {
+                    j.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
             Action::LeaveTagView => {
                 // Dernier dossier ouvert avant les vues d'étiquettes, sinon le dossier personnel
                 let back = self.back.iter().rev().find(|p| !tags::is_tag_path(p) && !matches_virtual(p) && p.is_dir()).cloned();
@@ -3582,6 +3769,7 @@ impl FileManager {
                 || self.conflicts.is_some()
                 || self.tag_dialog.is_some()
                 || self.tag_mgr.is_some()
+                || self.suggest_review.is_some()
                 || self.confirm_delete.is_some()
                 || self.cred_dialog.is_some()
                 || self.connect.is_some()
@@ -3605,6 +3793,7 @@ impl FileManager {
                 self.compress = None;
                 self.tag_dialog = None;
                 self.close_tag_manager();
+                self.suggest_review = None;
                 self.pick = None;
                 self.bm_rename = None;
                 self.confirm_empty = false;
@@ -6618,7 +6807,7 @@ impl FileManager {
 
     /// Progression des copies en cours, en bas à gauche de la zone des fichiers
     fn jobs_panel(&self, ctx: &egui::Context, area: Rect, actions: &mut Vec<Action>) {
-        if self.jobs.is_empty() && self.tasks.is_empty() && self.tag_job.is_none() {
+        if self.jobs.is_empty() && self.tasks.is_empty() && self.tag_job.is_none() && self.suggest_job.is_none() {
             return;
         }
         let pal = self.palette;
@@ -6659,6 +6848,20 @@ impl FileManager {
                         if !self.jobs.is_empty() && ui.button(t!("Annuler")).clicked() {
                             actions.push(Action::CancelOps);
                         }
+                        if let Some(j) = &self.suggest_job {
+                            let done = j.done.load(std::sync::atomic::Ordering::Relaxed);
+                            let total = j.total.load(std::sync::atomic::Ordering::Relaxed);
+                            ui.label(RichText::new(t!("Recherche d'étiquettes à suggérer")).color(pal.text));
+                            if total > 0 {
+                                ui.add(egui::ProgressBar::new(done as f32 / total as f32).desired_height(6.0));
+                                ui.label(RichText::new(tf!("{} sur {}", done, total)).weak().small());
+                            } else {
+                                ui.add(egui::ProgressBar::new(0.0).desired_height(6.0).animate(true));
+                            }
+                            if ui.button(t!("Annuler")).clicked() {
+                                actions.push(Action::CancelSuggest);
+                            }
+                        }
                         if let Some(j) = &self.tag_job {
                             let done = j.done.load(std::sync::atomic::Ordering::Relaxed);
                             ui.label(RichText::new(short_middle(&j.label, 44)).color(pal.text));
@@ -6670,7 +6873,7 @@ impl FileManager {
                         }
                     });
             });
-        if !self.tasks.is_empty() || self.tag_job.is_some() {
+        if !self.tasks.is_empty() || self.tag_job.is_some() || self.suggest_job.is_some() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
     }
@@ -7423,6 +7626,9 @@ fn item_menu(ui: &mut egui::Ui, e: &Entry, m: &MenuInfo, actions: &mut Vec<Actio
     if mitem(ui, t!("Étiquettes…"), "", true) {
         actions.push(Action::EditTags(p.clone()));
     }
+    if mitem(ui, t!("Suggérer des étiquettes…"), "", true) {
+        actions.push(Action::SuggestTags(p.clone()));
+    }
     let star = if m.starred { t!("Retirer des favoris") } else { t!("Ajouter aux favoris") };
     if mitem(ui, star, "", true) {
         actions.push(Action::ToggleStar(p.clone()));
@@ -7527,6 +7733,9 @@ fn background_menu(
     }
     if mitem(ui, t!("Tout sélectionner"), t!("Ctrl+A"), true) {
         actions.push(Action::SelectAll);
+    }
+    if !no_create && mitem(ui, t!("Suggérer des étiquettes pour ce dossier…"), "", true) {
+        actions.push(Action::SuggestTags(current.to_path_buf()));
     }
     if let Some(t) = terminal {
         msep(ui);

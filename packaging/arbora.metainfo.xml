@@ -99,6 +99,11 @@
     <display_length compare="ge">720</display_length>
   </requires>
   <releases>
+    <release version="1.9.0" date="2026-11-29">
+      <description>
+        <p>Suggest tags: Arbora compares files with your rules file (folder names, file names and document text: Word, Excel, PowerPoint, LibreOffice, PDF with pdftotext) and proposes tags to check before applying, with undo.</p>
+      </description>
+    </release>
     <release version="1.8.0" date="2026-11-29">
       <description>
         <p>Tags in the sidebar are grouped by facet (Status first, then Type, Organisation…) in collapsible groups. Faster drawing of tag dots and of the sidebar.</p>

@@ -394,6 +394,47 @@ fn open_zip(path: &Path) -> Res<zip::ZipArchive<fs::File>> {
     Ok(zip::ZipArchive::new(fs::File::open(path)?)?)
 }
 
+/// Texte brut d'un document, pour « Suggérer des étiquettes » : texte, Word, Excel,
+/// PowerPoint, LibreOffice, et PDF si l'outil `pdftotext` (Poppler) est installé.
+/// `None` pour les autres formats. Limité aux 200 000 premiers caractères.
+pub fn plain_text(path: &Path) -> Option<String> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    let text = match ext.as_str() {
+        "txt" | "md" | "csv" | "tsv" | "htm" | "html" | "xml" | "json" | "rtf" | "eml" => {
+            let (bytes, _) = read_limited(path, 256 * 1024).ok()?;
+            String::from_utf8_lossy(&bytes).into_owned()
+        }
+        "docx" | "docm" => docx(path).ok()?,
+        "odt" | "ods" | "odp" => odf_text(path).ok()?,
+        "pptx" => pptx(path).ok()?,
+        "xlsx" | "xlsm" => {
+            let mut a = open_zip(path).ok()?;
+            let xml = zip_entry(&mut a, "xl/sharedStrings.xml").ok()?;
+            xml_to_text(&xml, &["</si>"], &[], &[])
+        }
+        // Les 5 premières pages suffisent à reconnaître un document
+        "pdf" => {
+            let out = std::process::Command::new("pdftotext")
+                .args(["-q", "-l", "5", "-enc", "UTF-8"])
+                .arg(path)
+                .arg("-")
+                .stdin(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .output()
+                .ok()?;
+            if !out.status.success() {
+                return None;
+            }
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        }
+        _ => return None,
+    };
+    Some(match text.char_indices().nth(200_000) {
+        Some((i, _)) => text[..i].to_string(),
+        None => text,
+    })
+}
+
 fn docx(path: &Path) -> Res<String> {
     let mut a = open_zip(path)?;
     let xml = zip_entry(&mut a, "word/document.xml")?;

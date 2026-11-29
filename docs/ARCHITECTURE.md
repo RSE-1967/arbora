@@ -380,6 +380,16 @@ chaque enregistrement de l'index (`Store::save`) ; la barre latérale garde ses 
 d'interface, reconstruite à chaque changement de numéro : ni verrou ni allocation dans
 le cas courant. Les facettes repliées sont des lignes `C` de l'index.
 
+« Suggérer des étiquettes » : `tags::files_under` liste les fichiers (dossiers
+parcourus, 5000 au plus), `preview::plain_text` lit le texte (archives Office et
+OpenDocument comme pour l'aperçu, PDF par `pdftotext` s'il est installé, 200 000
+caractères au plus), `tags::suggest` applique les règles : dossier 3 points, nom 2,
+texte 1 par mot (3 au plus). Textes comparés après `fold` (minuscules, sans accents) ;
+un mot de règle tout en majuscules est un sigle, cherché tel quel ; les mots sont
+entiers (`has_word`). Dans une facette exclusive (« Type »), seule la meilleure
+suggestion est cochée d'avance. L'analyse tourne dans un fil (`SuggestJob`) ; la
+vérification (`SuggestReview`) écrit directement et empile un `Undo::Tags`.
+
 La vue d'une étiquette est un emplacement virtuel `tag:///nom` (`tags::tag_path`),
 traité comme Favoris : `reload_inner` relit chaque élément de `tags::find` et écarte
 ceux qui n'ont plus l'étiquette. `ops::copy_progress` appelle `tags::copy` après chaque
