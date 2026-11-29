@@ -801,6 +801,16 @@ impl FileManager {
         icons.load_theme(default_icon_theme(desktop), ctx);
         // Index des étiquettes, chargé avant la lecture du premier dossier
         tags::init(dirs::data_dir().map(|d| d.join(crate::desktop::APP_DIR).join("etiquettes")));
+        // Étiquettes de statut livrées avec Arbora (premier démarrage seulement), puis
+        // vocabulaire personnel du fichier de règles, s'il existe
+        tags::ensure_defaults(&[
+            (t!("Statut/À traiter"), 6),
+            (t!("Statut/En attente"), 7),
+            (t!("Statut/Fait"), 2),
+            (t!("Statut/À conserver"), 4),
+            (t!("Statut/Archivé"), 1),
+        ]);
+        tags::load_rules(dirs::config_dir().map(|d| d.join(crate::desktop::APP_DIR).join("etiquettes-regles")));
         if let Some(t) = fs_ops::trash_files_dir() {
             let _ = fs::create_dir_all(t);
         }

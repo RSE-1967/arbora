@@ -99,6 +99,11 @@
     <display_length compare="ge">720</display_length>
   </requires>
   <releases>
+    <release version="1.7.0" date="2026-11-29">
+      <description>
+        <p>Ready-made status tags (To do, Waiting, Done, Keep, Archived) and a personal rules file to define your own tag vocabulary.</p>
+      </description>
+    </release>
     <release version="1.6.0" date="2026-11-29">
       <description>
         <p>Manage tags: rename, merge, hide or delete a tag on all files that carry it, including files never opened in Arbora, with progress, cancel and undo (Ctrl+Z).</p>

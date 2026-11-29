@@ -366,6 +366,13 @@ dossier sur un support qui n'en a pas. Les lignes `L` et `D` sont écrites tout 
 suite ; les lignes `K`, qui changent en parcourant les dossiers, au plus toutes les
 deux secondes (`save_if_dirty`, appelé à chaque image).
 
+Au premier démarrage, `ensure_defaults` crée les cinq étiquettes de statut (noms
+traduits) et écrit une ligne `S` : supprimées ensuite, elles ne reviennent pas.
+`load_rules` lit le fichier de règles personnel (`~/.config/arbora/etiquettes-regles`,
+format « [Nom] » + « clé = valeur », modèle dans `docs/etiquettes-regles.exemple`) :
+ses étiquettes entrent dans la liste avec leur couleur de départ, et ses mots-clés
+(`Rule::words`, `Rule::folders`) sont gardés pour les suggestions.
+
 La vue d'une étiquette est un emplacement virtuel `tag:///nom` (`tags::tag_path`),
 traité comme Favoris : `reload_inner` relit chaque élément de `tags::find` et écarte
 ceux qui n'ont plus l'étiquette. `ops::copy_progress` appelle `tags::copy` après chaque

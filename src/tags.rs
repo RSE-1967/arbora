@@ -294,6 +294,11 @@ struct Store {
     hidden: Vec<String>,
     /// Dossiers parcourus en plus de l'index pour renommer ou supprimer
     roots: Vec<PathBuf>,
+    /// Étiquettes de statut déjà créées une fois (ligne `S`) : supprimées ensuite,
+    /// elles ne reviennent pas
+    defaults_done: bool,
+    /// Règles du fichier personnel (vocabulaire, mots-clés pour les suggestions)
+    rules: Vec<Rule>,
     /// Changement de `known` pas encore écrit (on regroupe les écritures)
     dirty: bool,
     saved: Option<Instant>,
@@ -324,6 +329,7 @@ impl Store {
                         }
                     }
                 }
+                "S" => self.defaults_done = true,
                 "R" if !a.is_empty() => {
                     let p = PathBuf::from(a);
                     if !self.roots.contains(&p) {
@@ -348,6 +354,9 @@ impl Store {
         );
         for d in &self.defs {
             s.push_str(&format!("D\t{}\t{}\n", d.name, d.color));
+        }
+        if self.defaults_done {
+            s.push_str("S\tstatuts\n");
         }
         for h in &self.hidden {
             s.push_str(&format!("H\t{h}\n"));
@@ -458,6 +467,113 @@ pub fn init(file: Option<PathBuf>) {
     let mut s = store();
     s.file = file;
     s.parse(&text);
+}
+
+/// Étiquettes de statut livrées avec Arbora (À traiter, En attente…), créées au
+/// premier démarrage seulement, dans la langue de l'interface
+pub fn ensure_defaults(list: &[(&str, u8)]) {
+    let mut s = store();
+    if s.defaults_done {
+        return;
+    }
+    for (name, color) in list {
+        if !s.defs.iter().any(|d| same(&d.name, name)) {
+            s.defs.push(TagDef { name: name.to_string(), color: *color });
+        }
+    }
+    s.defaults_done = true;
+    s.save();
+}
+
+// ---------------------------------------------------------------------------
+// Fichier de règles personnel
+// ---------------------------------------------------------------------------
+
+/// Une règle : l'étiquette, sa couleur de départ, les mots qui la suggèrent
+/// (nom du fichier, texte du document) et les noms de dossiers qui la suggèrent
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Rule {
+    pub name: String,
+    pub color: Option<u8>,
+    pub words: Vec<String>,
+    pub folders: Vec<String>,
+}
+
+/// Couleur écrite en toutes lettres : français, anglais, allemand, italien
+pub fn color_from_name(s: &str) -> Option<u8> {
+    let k: String = s.trim().to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect();
+    Some(match k.as_str() {
+        "aucune" | "none" | "keine" | "nessuno" | "nessuna" | "" => 0,
+        "gris" | "grey" | "gray" | "grau" | "grigio" => 1,
+        "vert" | "green" | "grün" | "grun" | "verde" => 2,
+        "violet" | "purple" | "violett" | "viola" => 3,
+        "bleu" | "blue" | "blau" | "blu" => 4,
+        "jaune" | "yellow" | "gelb" | "giallo" => 5,
+        "rouge" | "red" | "rot" | "rosso" => 6,
+        "orange" | "arancione" => 7,
+        _ => return None,
+    })
+}
+
+/// Lit le fichier de règles :
+///
+/// ```text
+/// [Type/Facture]
+/// couleur = aucune
+/// mots = facture, rechnung, IBAN
+/// dossiers = Factures
+/// ```
+///
+/// Les lignes vides et celles qui commencent par « # » sont ignorées.
+pub fn parse_rules(text: &str) -> Vec<Rule> {
+    let mut v: Vec<Rule> = Vec::new();
+    let list = |s: &str| s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect::<Vec<_>>();
+    for line in text.lines() {
+        let l = line.trim();
+        if l.is_empty() || l.starts_with('#') {
+            continue;
+        }
+        if let Some(name) = l.strip_prefix('[').and_then(|x| x.strip_suffix(']')) {
+            if let Some(name) = clean_name(name) {
+                v.push(Rule { name, ..Rule::default() });
+            }
+            continue;
+        }
+        let (Some(r), Some((key, val))) = (v.last_mut(), l.split_once('=')) else { continue };
+        match key.trim().to_lowercase().as_str() {
+            "couleur" | "color" | "farbe" | "colore" => r.color = color_from_name(val),
+            "mots" | "words" | "wörter" | "parole" => r.words.extend(list(val)),
+            "dossiers" | "folders" | "ordner" | "cartelle" => r.folders.extend(list(val)),
+            _ => {}
+        }
+    }
+    v
+}
+
+/// Charge le fichier de règles (~/.config/arbora/etiquettes-regles) : ses étiquettes
+/// entrent dans la liste. La couleur n'est donnée qu'à une étiquette nouvelle :
+/// celle choisie ensuite dans Arbora n'est pas écrasée à chaque démarrage.
+pub fn load_rules(file: Option<PathBuf>) {
+    let text = file.and_then(|f| fs::read_to_string(f).ok()).unwrap_or_default();
+    let rules = parse_rules(&text);
+    let mut s = store();
+    let mut changed = false;
+    for r in &rules {
+        if !s.defs.iter().any(|d| same(&d.name, &r.name)) {
+            s.defs.push(TagDef { name: r.name.clone(), color: r.color.unwrap_or(0) });
+            changed = true;
+        }
+    }
+    s.rules = rules;
+    if changed {
+        s.save();
+    }
+}
+
+/// Règles chargées (pour « Suggérer des étiquettes »)
+#[allow(dead_code)]
+pub fn rules() -> Vec<Rule> {
+    store().rules.clone()
 }
 
 /// Écrit les fichiers vus récemment, au plus toutes les deux secondes.
@@ -898,6 +1014,23 @@ mod tests {
         write(&f, &[]).unwrap();
         assert!(read(&f).is_empty());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn regles() {
+        let r = parse_rules(
+            "# x\n[Type/Facture]\ncouleur = Aucune\nmots = facture, IBAN , \ndossiers = Factures\n\n[Statut/À traiter]\ncouleur = rouge\n[ ]\ninconnu = 1\n",
+        );
+        assert_eq!(r.len(), 2);
+        assert_eq!(r[0], Rule { name: "Type/Facture".into(), color: Some(0), words: v(&["facture", "IBAN"]), folders: v(&["Factures"]) });
+        assert_eq!(r[1].color, Some(6));
+        assert_eq!(color_from_name("Grün"), Some(2));
+        assert_eq!(color_from_name("fuchsia"), None);
+        let mut s = Store::default();
+        s.defaults_done = true;
+        let mut t = Store::default();
+        t.parse(&s.serialize());
+        assert!(t.defaults_done);
     }
 
     #[test]

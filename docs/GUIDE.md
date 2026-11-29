@@ -412,6 +412,20 @@ ouverts dans Arbora, ce qui rend la vue par étiquette immédiate. Un fichier é
 par un autre programme dans un dossier jamais ouvert n'y apparaît qu'une fois ce
 dossier ouvert dans Arbora.
 
+**Étiquettes de statut.** Au premier démarrage, Arbora crée cinq étiquettes de
+couleur qui disent où en est un document : Statut/À traiter (rouge), Statut/En
+attente (orange), Statut/Fait (vert), Statut/À conserver (bleu) et Statut/Archivé
+(gris). On peut les renommer, en changer la couleur ou les supprimer : elles ne
+reviennent pas. Garder la couleur pour le statut, et laisser les autres étiquettes
+sans couleur, rend les pastilles lisibles d'un coup d'œil.
+
+**Fichier de règles.** Pour définir tout un vocabulaire d'un coup, on écrit un fichier
+texte `~/.config/arbora/etiquettes-regles` (sous Windows `%APPDATA%\arbora\etiquettes-regles`).
+Chaque bloc `[Nom]` crée une étiquette, avec sa couleur de départ et des mots-clés
+qui serviront à suggérer l'étiquette. Le modèle commenté se trouve dans
+`docs/etiquettes-regles.exemple`. Le fichier est lu au démarrage ; il reste sur
+l'ordinateur et ne fait pas partie du projet.
+
 **Gérer les étiquettes** (menu principal, clic droit sur une étiquette, ou Préférences) liste toutes
 les étiquettes avec le nombre d'éléments connus. Pour chacune :
 

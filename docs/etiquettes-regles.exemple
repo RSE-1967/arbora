@@ -1,0 +1,61 @@
+# Fichier de règles des étiquettes d'Arbora (exemple)
+#
+# Copiez ce fichier ici, puis adaptez-le :
+#   Linux    ~/.config/arbora/etiquettes-regles
+#   Windows  %APPDATA%\arbora\etiquettes-regles
+#
+# Chaque bloc définit une étiquette :
+#   [Nom]          le nom ; « Type/Facture » range l'étiquette sous « Type »
+#   couleur =      rouge, orange, jaune, vert, bleu, violet, gris ou aucune
+#                  (couleur de départ : celle choisie ensuite dans Arbora est gardée)
+#   mots =         mots qui suggèrent l'étiquette, dans le nom ou le texte du fichier
+#   dossiers =     noms de dossiers qui suggèrent l'étiquette
+#
+# Les étiquettes du fichier apparaissent dans la barre latérale au démarrage.
+# Les lignes qui commencent par « # » sont ignorées.
+
+# --- Statut : où en est le document (les seules étiquettes en couleur) --------
+
+[Statut/À traiter]
+couleur = rouge
+dossiers = À traiter, A traiter, Inbox, À classer
+
+[Statut/En attente]
+couleur = orange
+mots = relance, rappel
+
+[Statut/Fait]
+couleur = vert
+mots = payé, quittance
+
+[Statut/À conserver]
+couleur = bleu
+mots = contrat, attestation, certificat, acte
+
+[Statut/Archivé]
+couleur = gris
+dossiers = Archives, Archive
+
+# --- Type : quel genre de document ---------------------------------------------
+
+[Type/Facture]
+mots = facture, rechnung, invoice, montant dû, IBAN, échéance
+dossiers = Factures
+
+[Type/Contrat]
+mots = contrat, vertrag, contract, les parties conviennent
+
+[Type/Correspondance]
+mots = lettre, courrier, brief, mail
+
+[Type/PV]
+mots = procès-verbal, PV, protokoll, séance
+dossiers = PV
+
+# --- Organisme : avec qui ---------------------------------------------------------
+
+[Organisme/Banque]
+mots = relevé de compte, kontoauszug, banque
+
+[Organisme/Assurance]
+mots = police d'assurance, prime, sinistre
