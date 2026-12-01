@@ -54,6 +54,12 @@ pub struct Settings {
     pub grid_icon: u32,
     /// Barre « Trier par … puis … » au-dessus de la grille et des colonnes
     pub sort_bar: bool,
+    /// Portée de la recherche : « dossier », « sous-dossiers » ou « partout »
+    pub search_scope: String,
+    /// Dossiers parcourus par la recherche « Partout » ; vide : le dossier personnel
+    pub search_roots: Vec<PathBuf>,
+    /// Noms de dossiers jamais parcourus par la recherche, séparés par des virgules
+    pub search_exclude: String,
 
     // --- Communs avec Nautilus (utilisés hors GNOME) ---
     pub grid_view: bool,
@@ -84,6 +90,9 @@ impl Default for Settings {
             columns_view: false,
             grid_icon: 0,
             sort_bar: false,
+            search_scope: "dossier".into(),
+            search_roots: Vec::new(),
+            search_exclude: String::new(),
             language: String::new(),
             grid_view: true,
             show_hidden: false,
@@ -153,6 +162,11 @@ impl Settings {
                 "vue_colonnes" => flag(&mut s.columns_view),
                 "taille_icones_grille" => s.grid_icon = v.parse().unwrap_or(0).min(512),
                 "barre_tri" => flag(&mut s.sort_bar),
+                "portee_recherche" => s.search_scope = v.to_string(),
+                "recherche_partout" => {
+                    s.search_roots = v.split('\t').map(str::trim).filter(|p| !p.is_empty()).map(PathBuf::from).collect()
+                }
+                "recherche_ignorer" => s.search_exclude = v.to_string(),
                 "archives" => {
                     if matches!(v, "demander" | "extraire" | "ouvrir") {
                         s.archive_open = v.to_string();
@@ -186,6 +200,7 @@ impl Settings {
         };
         let last = self.last_folder.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
         let tabs = self.tabs.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\t");
+        let roots = self.search_roots.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\t");
         format!(
             "# Préférences d'Arbora (modifiables aussi dans Préférences, Ctrl+,)\n\
              langue = {}\n\
@@ -204,6 +219,9 @@ impl Settings {
              vue_colonnes = {}\n\
              taille_icones_grille = {}\n\
              barre_tri = {}\n\
+             portee_recherche = {}\n\
+             recherche_partout = {roots}\n\
+             recherche_ignorer = {}\n\
              \n\
              # Réglages communs avec Nautilus (sous GNOME, ce sont ceux de GNOME qui comptent)\n\
              vue = {}\n\
@@ -228,6 +246,8 @@ impl Settings {
             b(self.columns_view),
             self.grid_icon,
             b(self.sort_bar),
+            self.search_scope,
+            self.search_exclude,
             if self.grid_view { "grille" } else { "liste" },
             b(self.show_hidden),
             b(self.dirs_first),
@@ -276,6 +296,9 @@ mod tests {
         s.sort_bar = true;
         s.language = "de".into();
         s.tabs = vec![PathBuf::from("/home/a/Cours"), PathBuf::from("/home/a/Mes documents")];
+        s.search_scope = "partout".into();
+        s.search_roots = vec![PathBuf::from("/home/a"), PathBuf::from("/media/a/Clé USB")];
+        s.search_exclude = "Calibre, node_modules".into();
         assert_eq!(Settings::parse(&s.to_text()), s);
     }
 

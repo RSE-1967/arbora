@@ -344,6 +344,25 @@ de session est un raccourci `~/.config/autostart/arbora-sharepoint.desktop` qui 
 `arbora --mount-sharepoint`, tenu à jour à chaque enregistrement. Linux seulement
 (`sharepoint::supported`).
 
+### Recherche dans les sous-dossiers et « Partout »
+
+`search.rs` (sans dépendance d'interface) : `Query` lit le texte (mots et `#étiquettes`,
+comparés après `natural::sort_key`), `run` cherche dans un fil. Avec une étiquette, il
+part de `tags::known_items` (index) puis parcourt les dossiers ; sinon il parcourt
+seulement. Parcours en largeur d'abord, sans suivre les liens, sans éléments cachés,
+dossiers techniques ni dossiers exclus ; un `DirReader` par dossier lit les étiquettes
+seulement si la requête en contient. Les `Entry` sont construites dans le fil et
+envoyées par paquets (200 éléments ou 120 ms), jusqu'à `MAX_RESULTS`.
+
+Côté `app.rs`, la vue des résultats est un emplacement virtuel `search:///` qui n'entre
+pas dans l'historique (`navigate`, `go_back`). `search_tick`, appelé à chaque image,
+attend 200 ms après la dernière frappe, lance `start_search` (dossier de départ gardé
+dans `search_origin`), reçoit les paquets (`poll_search`, doublons écartés par
+`SearchRun::have`) et revient au dossier de départ (`exit_search`) quand le champ est
+vidé ou la portée « Ce dossier » choisie. `reload_inner` relit les résultats sans
+relancer la recherche. La portée, les dossiers « Partout » et les exclusions sont des
+préférences (`portee_recherche`, `recherche_partout`, `recherche_ignorer`).
+
 ### Étiquettes
 
 `tags.rs` ne dépend que de la bibliothèque standard. Il cache trois manières de

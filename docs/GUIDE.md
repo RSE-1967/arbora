@@ -147,6 +147,34 @@ Nautilus qui s'applique. Le tri est « naturel »,
 comme dans Nautilus : « photo2 » vient avant « photo10 », et les accents et majuscules
 sont ignorés. La recherche les ignore aussi : « ecole » trouve « École ».
 
+### Recherche
+
+Ctrl+F (ou la loupe) ouvre le champ de recherche. Trois boutons, à droite du champ,
+choisissent où chercher ; le choix est retenu :
+
+- **Ce dossier** : filtre la liste affichée, instantanément ;
+- **Sous-dossiers** : le dossier affiché et tout son contenu ;
+- **Partout** : les dossiers choisis dans les Préférences (le dossier personnel si la
+  liste est vide).
+
+Plusieurs mots doivent tous se trouver dans le nom. `#examens` ne garde que les éléments
+qui portent une étiquette contenant « examens » ; avec une étiquette, Arbora répond
+d'abord avec son index (immédiat), puis complète en parcourant les dossiers.
+
+Pour « Sous-dossiers » et « Partout », la recherche part 200 ms après la dernière frappe
+et tourne en arrière-plan : les résultats s'affichent au fur et à mesure, les plus
+proches d'abord, avec leur nombre à droite du champ (le survol donne le nombre
+d'éléments parcourus). En vue liste, la colonne « Emplacement » remplace « Type » :
+« ./Cours/2024 » pour un sous-dossier, « ~/Documents » pour « Partout ». Le clic droit
+sur un résultat propose « Ouvrir l'emplacement ». 5000 résultats au plus. Échap vide la
+recherche et ramène au dossier de départ.
+
+La recherche ne lit que les noms (et les étiquettes) : elle ne suit pas les liens,
+saute les éléments cachés (sauf s'ils sont affichés), les dossiers techniques
+(`node_modules`, `target`…) et les **dossiers ignorés** des Préférences : des noms
+séparés par des virgules, avec ou sans leur numérotation (« Calibre » ignore
+« 80. Calibre »).
+
 ### Aperçu
 
 Le panneau de droite montre le fichier sélectionné. La touche Espace ouvre l'aperçu
@@ -545,7 +573,7 @@ Journaux de montage : `~/.cache/arbora/sharepoint-<connexion>.log`.
 | Ctrl+Tab, Ctrl+Page ↑/↓ | Onglet suivant / précédent |
 | Ctrl+H | Fichiers cachés |
 | Ctrl+L | Saisir un chemin |
-| Ctrl+F | Rechercher dans le dossier |
+| Ctrl+F | Rechercher (dans le dossier, les sous-dossiers ou partout) |
 | Ctrl+D | Ajouter le dossier aux signets |
 | Ctrl+1, Ctrl+2, Ctrl+3 | Vue en liste, en grille, en colonnes |
 | Ctrl+plus, Ctrl+moins, Ctrl+molette | Icônes de la grille plus grandes, plus petites |

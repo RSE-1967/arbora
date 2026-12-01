@@ -31,7 +31,7 @@ use crate::settings::{self, Settings};
 use crate::dialog;
 use crate::sorting::{SortBy, SortChain};
 use crate::archive;
-use crate::{apps, favorites, network, ops, sharepoint, tags};
+use crate::{apps, favorites, network, ops, search, sharepoint, tags};
 
 // Disques SharePoint : fenêtres et suivi des montages (src/app/sharepoint_ui.rs)
 mod sharepoint_ui;
@@ -249,6 +249,16 @@ struct TagJob {
     before: tags::Snapshot,
 }
 
+/// Recherche dans les sous-dossiers ou « Partout », dans un fil séparé
+struct SearchRun {
+    rx: mpsc::Receiver<Vec<Entry>>,
+    cancel: Arc<std::sync::atomic::AtomicBool>,
+    seen: Arc<std::sync::atomic::AtomicUsize>,
+    /// Chemins déjà affichés (un fichier trouvé par l'index puis par le parcours)
+    have: HashSet<PathBuf>,
+    finished: bool,
+}
+
 /// « Suggérer des étiquettes » : analyse en cours (fil séparé)
 struct SuggestJob {
     total: Arc<std::sync::atomic::AtomicUsize>,
@@ -365,6 +375,8 @@ enum Action {
     CancelSuggest,
     /// Écrit un fichier d'export des étiquettes dans le dossier affiché
     ExportTags,
+    /// Ouvre le dossier d'un élément (vue étiquette, recherche…) et le sélectionne
+    OpenLocation(PathBuf),
     /// Importe un fichier d'export (étiquettes ajoutées, rien de retiré)
     ImportTags(PathBuf),
     Click(PathBuf, bool, bool),
@@ -619,6 +631,15 @@ pub struct FileManager {
     thumbs: Thumbs,
     searching: bool,
     search_focus: bool,
+    /// Dossier d'où la recherche « Sous-dossiers » est partie (retour avec Échap)
+    search_origin: PathBuf,
+    /// Recherche en cours ou terminée (résultats dans `entries`)
+    search_run: Option<SearchRun>,
+    /// Texte et portée de la dernière recherche lancée
+    search_sent: (String, search::Scope),
+    /// Texte vu à l'image précédente, et moment où relancer après une frappe
+    search_typed: String,
+    search_due: Option<Instant>,
 
     ctx: egui::Context,
     favorites: Vec<PathBuf>,
@@ -875,6 +896,11 @@ impl FileManager {
             thumbs: Thumbs::new(ctx.clone()),
             searching: false,
             search_focus: false,
+            search_origin: PathBuf::new(),
+            search_run: None,
+            search_sent: (String::new(), search::Scope::Folder),
+            search_typed: String::new(),
+            search_due: None,
             ctx: ctx.clone(),
             favorites: favorites::load(),
             net_available: network::available(),
@@ -989,7 +1015,11 @@ impl FileManager {
     // -----------------------------------------------------------------------
 
     fn is_virtual(&self) -> bool {
-        self.current == recent_path() || self.current == starred_path() || self.current == network_path() || tags::is_tag_path(&self.current)
+        self.current == recent_path()
+            || self.current == starred_path()
+            || self.current == network_path()
+            || tags::is_tag_path(&self.current)
+            || search::is_search_path(&self.current)
     }
 
     /// Connexion à un partage réseau, dans un fil séparé (gio peut attendre le serveur)
@@ -1052,6 +1082,16 @@ impl FileManager {
         self.sync_col_root();
         if matches_virtual(&self.current) {
             self.watch.set(None);
+        }
+        if search::is_search_path(&self.current) {
+            // Résultats de recherche : relus (renommés, supprimés, étiquetés), sans
+            // relancer la recherche
+            let old = std::mem::take(&mut self.entries);
+            self.entries = old.iter().filter_map(|e| fs_ops::entry_for(&e.path)).collect();
+            self.load_error = None;
+            self.sort_entries();
+            self.refresh_preview();
+            return;
         }
         if let Some(name) = tags::tag_of_path(&self.current) {
             // Tout ce qui porte l'étiquette, d'après l'index ; chaque élément est relu,
@@ -2002,6 +2042,158 @@ impl FileManager {
         self.tag_job = Some(TagJob { label, op: None, total, done, cancel, rx, before });
     }
 
+    /// Portée de la recherche, gardée dans les Préférences
+    fn search_scope(&self) -> search::Scope {
+        search::Scope::from_key(&self.settings.search_scope)
+    }
+
+    fn set_search_scope(&mut self, s: search::Scope) {
+        if s != self.search_scope() {
+            self.settings.search_scope = s.key().to_string();
+            self.save_settings();
+            // Relance tout de suite avec la nouvelle portée
+            self.search_due = Some(Instant::now());
+        }
+    }
+
+    /// À chaque image : lance la recherche après une courte pause de frappe, reçoit
+    /// les résultats, et quitte la vue des résultats quand la recherche est vidée
+    fn search_tick(&mut self, ctx: &egui::Context) {
+        let in_results = search::is_search_path(&self.current);
+        let text = self.search.trim().to_string();
+        let scope = self.search_scope();
+        // Plus de recherche, ou portée « Ce dossier » : retour au dossier de départ
+        if text.is_empty() || !self.searching || scope == search::Scope::Folder {
+            if let Some(r) = self.search_run.take() {
+                r.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            self.search_due = None;
+            self.search_sent = (String::new(), scope);
+            self.search_typed = text;
+            if in_results {
+                self.exit_search();
+            }
+            return;
+        }
+        // On a quitté la vue des résultats (barre latérale, Retour…) : on arrête
+        if !in_results && self.search_run.is_some() {
+            if let Some(r) = self.search_run.take() {
+                r.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            self.search_sent = (String::new(), scope);
+        }
+        // Une frappe : relance 200 ms plus tard (pas à chaque lettre)
+        if text != self.search_typed {
+            self.search_typed = text.clone();
+            self.search_due = Some(Instant::now() + Duration::from_millis(200));
+        } else if self.search_due.is_none() && (text != self.search_sent.0 || scope != self.search_sent.1) {
+            self.search_due = Some(Instant::now());
+        }
+        if let Some(due) = self.search_due {
+            let now = Instant::now();
+            if now >= due {
+                self.search_due = None;
+                self.start_search(text, scope);
+            } else {
+                ctx.request_repaint_after(due - now);
+            }
+        }
+        self.poll_search(ctx);
+    }
+
+    /// Lance la recherche et affiche la vue des résultats
+    fn start_search(&mut self, text: String, scope: search::Scope) {
+        if let Some(r) = self.search_run.take() {
+            r.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        let in_results = search::is_search_path(&self.current);
+        let origin = if in_results { self.search_origin.clone() } else { self.current.clone() };
+        let home = dirs::home_dir().unwrap_or_default();
+        // « Sous-dossiers » depuis une vue spéciale (étiquette, Récents…) : partout
+        let roots: Vec<PathBuf> = if scope == search::Scope::Sub && origin.is_dir() {
+            vec![origin.clone()]
+        } else if self.settings.search_roots.is_empty() {
+            vec![home]
+        } else {
+            self.settings.search_roots.clone()
+        };
+        if !in_results {
+            self.search_origin = origin.clone();
+            let old = std::mem::replace(&mut self.current, search::search_path());
+            self.back.push(old);
+            self.forward.clear();
+            self.watch.set(None);
+        }
+        self.entries.clear();
+        self.selected = None;
+        self.multi.clear();
+        self.load_error = None;
+        self.search_sent = (text.clone(), scope);
+
+        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let seen = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (tx, rx) = mpsc::channel();
+        let (c, s, ctx) = (cancel.clone(), seen.clone(), self.ctx.clone());
+        let exclude = search::parse_exclude(&self.settings.search_exclude);
+        let query = search::Query::parse(&text);
+        let hidden = self.show_hidden;
+        std::thread::spawn(move || {
+            let wake = move || ctx.request_repaint();
+            search::run(&roots, &exclude, &query, hidden, &c, &s, &tx, &wake);
+        });
+        self.search_run = Some(SearchRun { rx, cancel, seen, have: HashSet::new(), finished: false });
+    }
+
+    /// Résultats reçus depuis l'image précédente, triés avec le reste
+    fn poll_search(&mut self, ctx: &egui::Context) {
+        let Some(r) = &mut self.search_run else { return };
+        if r.finished {
+            return;
+        }
+        let mut added = false;
+        loop {
+            match r.rx.try_recv() {
+                Ok(batch) => {
+                    for e in batch {
+                        if r.have.insert(e.path.clone()) {
+                            self.entries.push(e);
+                            added = true;
+                        }
+                    }
+                }
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    r.finished = true;
+                    break;
+                }
+            }
+        }
+        if !r.finished {
+            // Compteur « éléments parcourus » à jour, même sans nouveau résultat
+            ctx.request_repaint_after(Duration::from_millis(150));
+        }
+        if added {
+            self.sort_entries();
+        }
+    }
+
+    /// Retour au dossier d'où la recherche est partie ; le texte reste, pour filtrer
+    /// ce dossier si la portée « Ce dossier » est choisie
+    fn exit_search(&mut self) {
+        let to = if self.back.last() == Some(&self.search_origin) {
+            self.back.pop()
+        } else {
+            None
+        }
+        .or_else(|| self.search_origin.is_dir().then(|| self.search_origin.clone()))
+        .or_else(dirs::home_dir)
+        .unwrap_or_default();
+        self.current = to;
+        self.selected = None;
+        self.multi.clear();
+        self.reload();
+    }
+
     fn poll_suggest(&mut self) {
         let Some(j) = &self.suggest_job else { return };
         let Ok((analysed, items)) = j.rx.try_recv() else { return };
@@ -2664,7 +2856,10 @@ impl FileManager {
             return;
         }
         let old = std::mem::replace(&mut self.current, path);
-        self.back.push(old);
+        // La vue des résultats n'entre pas dans l'historique : son dossier de départ y est déjà
+        if !search::is_search_path(&old) {
+            self.back.push(old);
+        }
         self.forward.clear();
         self.after_move();
     }
@@ -2713,7 +2908,9 @@ impl FileManager {
     fn go_back(&mut self) {
         if let Some(p) = self.back.pop() {
             let old = std::mem::replace(&mut self.current, p);
-            self.forward.push(old.clone());
+            if !search::is_search_path(&old) {
+                self.forward.push(old.clone());
+            }
             self.after_move();
             self.select_if_present(old);
         }
@@ -3597,6 +3794,12 @@ impl FileManager {
                 self.start_suggest(paths);
             }
             Action::ExportTags => self.export_tags(),
+            Action::OpenLocation(p) => {
+                if let Some(dir) = p.parent().map(Path::to_path_buf) {
+                    self.navigate(dir);
+                    self.select_if_present(p);
+                }
+            }
             Action::ImportTags(p) => self.import_tags(&p),
             Action::CancelSuggest => {
                 if let Some(j) = &self.suggest_job {
@@ -4125,17 +4328,42 @@ impl FileManager {
                     ui.visuals().weak_text_color(),
                 );
                 ui.add_space(22.0);
-                let w = (pill_right - ui.cursor().left() - 12.0).max(60.0);
-                let r = ui.add(
-                    egui::TextEdit::singleline(&mut self.search)
-                        .id(search_id())
-                        .frame(false)
-                        .hint_text(t!("Rechercher dans ce dossier"))
-                        .desired_width(w),
-                );
+                // Portée à droite du champ : « Ce dossier », « Sous-dossiers », « Partout »,
+                // précédée du nombre de résultats pendant et après une recherche
+                let scope = self.search_scope();
+                let scope_w = 300.0;
+                let w = (pill_right - ui.cursor().left() - 12.0 - scope_w).max(60.0);
+                let hint = match scope {
+                    search::Scope::Folder => t!("Rechercher dans ce dossier"),
+                    search::Scope::Sub => t!("Rechercher dans ce dossier et ses sous-dossiers"),
+                    search::Scope::All => t!("Rechercher partout"),
+                };
+                let r = ui.add(egui::TextEdit::singleline(&mut self.search).id(search_id()).frame(false).hint_text(hint).desired_width(w));
                 if self.search_focus {
                     r.request_focus();
                     self.search_focus = false;
+                }
+                if let (Some(run), true) = (&self.search_run, search::is_search_path(&current)) {
+                    let n = self.entries.len();
+                    let seen = run.seen.load(std::sync::atomic::Ordering::Relaxed);
+                    if !run.finished {
+                        ui.spinner().on_hover_text(tf!("{} éléments parcourus", seen));
+                    }
+                    let text = if n >= search::MAX_RESULTS { tf!("{} résultats (limite)", n) } else { tf!("{} résultats", n) };
+                    ui.label(RichText::new(text).weak().small()).on_hover_text(tf!("{} éléments parcourus", seen));
+                }
+                let mut chosen = None;
+                for (s, label, tip) in [
+                    (search::Scope::Folder, t!("Ce dossier"), t!("Filtre le dossier affiché")),
+                    (search::Scope::Sub, t!("Sous-dossiers"), t!("Le dossier affiché et tout son contenu")),
+                    (search::Scope::All, t!("Partout"), t!("Les dossiers choisis dans les Préférences")),
+                ] {
+                    if ui.selectable_label(scope == s, RichText::new(label).small()).on_hover_text(tip).clicked() {
+                        chosen = Some(s);
+                    }
+                }
+                if let Some(s) = chosen {
+                    self.set_search_scope(s);
                 }
             } else {
                 path_bar(
@@ -4322,6 +4550,9 @@ impl FileManager {
     }
 
     fn crumbs(&self) -> Vec<(String, PathBuf)> {
+        if search::is_search_path(&self.current) {
+            return vec![(tf!("Recherche : « {} »", short_middle(self.search.trim(), 40)), self.current.clone())];
+        }
         if let Some(name) = tags::tag_of_path(&self.current) {
             return vec![(name, self.current.clone())];
         }
@@ -4844,6 +5075,12 @@ impl FileManager {
 
     /// Message d'une vue vide : chargement, dossier vide, corbeille vide, aucun résultat…
     fn empty_message(&self, in_trash: bool) -> &'static str {
+        if search::is_search_path(&self.current) {
+            return match &self.search_run {
+                Some(r) if !r.finished => t!("Recherche en cours…"),
+                _ => t!("Aucun résultat"),
+            };
+        }
         if self.loading.is_some() {
             t!("Chargement…")
         } else if self.search.is_empty() {
@@ -4891,8 +5128,18 @@ impl FileManager {
         let c = Columns::new(hrect.left(), hrect.right(), show_kind);
         let name_x = hrect.left() + icon_size + 24.0;
         let mut heads = vec![(SortBy::Name, t!("Nom"), hrect.left(), c.name_end, name_x)];
+        // Résultats de recherche : la colonne Type montre l'emplacement
+        let in_search = search::is_search_path(&self.current);
+        let loc_base: Option<(PathBuf, &str)> = in_search.then(|| {
+            if self.search_scope() == search::Scope::Sub && self.search_origin.is_dir() {
+                (self.search_origin.clone(), ".")
+            } else {
+                (dirs::home_dir().unwrap_or_default(), "~")
+            }
+        });
         if show_kind {
-            heads.push((SortBy::Kind, t!("Type"), c.kind, c.size, c.kind));
+            let label = if in_search { t!("Emplacement") } else { t!("Type") };
+            heads.push((SortBy::Kind, label, c.kind, c.size, c.kind));
         }
         heads.push((SortBy::Size, t!("Taille"), c.size, c.date, c.size));
         heads.push((SortBy::Modified, t!("Modifié"), c.date, hrect.right(), c.date));
@@ -4925,6 +5172,8 @@ impl FileManager {
         let term_name = self.terminal.as_ref().map(|t| t.name.clone());
         let servers = &self.servers;
         let is_net = self.current == network_path();
+        // Vue sans dossier propre (étiquette, recherche, Récents, Favoris) : « Ouvrir l'emplacement »
+        let special_view = matches_virtual(&self.current) && !is_net;
         let sp_drives: &[sharepoint::Drive] = if is_net { &self.sp_drives } else { &[] };
         let multi_count = self.multi.len();
         let current = self.current.clone();
@@ -4969,6 +5218,7 @@ impl FileManager {
                         icons,
                         date: fs_ops::format_time_gnome(e.modified, gs.clock_24h, gs.detailed_dates),
                         size: size_text(e, gs.item_counts),
+                        location: loc_base.as_ref().map(|(base, mark)| location_of(&e.path, base, mark)),
                         icon: icons.file_uri(&e.path, e.kind),
                         icon_size,
                         body,
@@ -4990,6 +5240,7 @@ impl FileManager {
                             terminal: term_name.as_deref(),
                             saved_server: is_net && servers.iter().any(|s| s.uri() == e.path.to_string_lossy()),
                             sharepoint: sp_drives,
+                            special: special_view,
                         };
                         item_menu(ui, e, &info, actions)
                     });
@@ -5030,6 +5281,8 @@ impl FileManager {
         let term_name = self.terminal.as_ref().map(|t| t.name.clone());
         let servers = &self.servers;
         let is_net = self.current == network_path();
+        // Vue sans dossier propre (étiquette, recherche, Récents, Favoris) : « Ouvrir l'emplacement »
+        let special_view = matches_virtual(&self.current) && !is_net;
         let sp_drives: &[sharepoint::Drive] = if is_net { &self.sp_drives } else { &[] };
         let multi_count = self.multi.len();
         let current = self.current.clone();
@@ -5111,6 +5364,7 @@ impl FileManager {
                             terminal: term_name.as_deref(),
                             saved_server: is_net && servers.iter().any(|s| s.uri() == e.path.to_string_lossy()),
                             sharepoint: sp_drives,
+                            special: special_view,
                         };
                         item_menu(ui, e, &info, actions)
                     });
@@ -5178,6 +5432,8 @@ impl FileManager {
         let term_name = self.terminal.as_ref().map(|t| t.name.clone());
         let servers = &self.servers;
         let is_net = self.current == network_path();
+        // Vue sans dossier propre (étiquette, recherche, Récents, Favoris) : « Ouvrir l'emplacement »
+        let special_view = matches_virtual(&self.current) && !is_net;
         let sp_drives: &[sharepoint::Drive] = if is_net { &self.sp_drives } else { &[] };
         let current = self.current.clone();
         let empty_msg = self.empty_message(in_trash);
@@ -5266,6 +5522,7 @@ impl FileManager {
                                                 terminal: term_name.as_deref(),
                                                 saved_server: is_net && servers.iter().any(|s| s.uri() == e.path.to_string_lossy()),
                             sharepoint: sp_drives,
+                            special: special_view,
                                             };
                                             item_menu(ui, e, &info, actions)
                                         });
@@ -5863,6 +6120,7 @@ impl eframe::App for FileManager {
         self.thumbs.poll(ctx);
         self.poll_network();
         self.poll_background();
+        self.search_tick(ctx);
         self.poll_jobs();
         if self.dragging.is_some() {
             self.drop_target = None;
@@ -6430,6 +6688,8 @@ impl FileManager {
         let mut try_term = false;
         let mut reset = false;
         let mut manage_tags = false;
+        // Dossier affiché, pour « Ajouter le dossier affiché » de la recherche « Partout »
+        let cur_dir = self.current.clone();
         let auto_name = apps::terminal().map(|t| t.name).unwrap_or_else(|| t!("aucun trouvé").into());
 
         egui::Window::new(t!("Préférences"))
@@ -6532,6 +6792,35 @@ impl FileManager {
                         if ui.button(t!("Gérer les étiquettes…")).clicked() {
                             manage_tags = true;
                         }
+                        ui.end_row();
+
+                        // Recherche « Partout » : dossiers parcourus et dossiers ignorés
+                        ui.label(t!("Recherche « Partout »"));
+                        ui.vertical(|ui| {
+                            let mut remove = None;
+                            if st.search_roots.is_empty() {
+                                ui.label(RichText::new(t!("Dossier personnel")).weak());
+                            }
+                            for (i, r) in st.search_roots.iter().enumerate() {
+                                ui.horizontal(|ui| {
+                                    if ui.small_button(t!("Retirer")).clicked() {
+                                        remove = Some(i);
+                                    }
+                                    ui.label(short_middle(&r.display().to_string(), 46)).on_hover_text(r.display().to_string());
+                                });
+                            }
+                            if let Some(i) = remove {
+                                st.search_roots.remove(i);
+                            }
+                            let can_add = cur_dir.is_dir() && !st.search_roots.contains(&cur_dir);
+                            if ui.add_enabled(can_add, egui::Button::new(t!("Ajouter le dossier affiché"))).clicked() {
+                                st.search_roots.push(cur_dir.clone());
+                            }
+                        });
+                        ui.end_row();
+                        ui.label(t!("Dossiers ignorés"));
+                        ui.add(egui::TextEdit::singleline(&mut st.search_exclude).hint_text("node_modules, Calibre").desired_width(280.0))
+                            .on_hover_text(t!("Noms de dossiers séparés par des virgules, jamais parcourus par la recherche"));
                         ui.end_row();
                     });
 
@@ -7145,9 +7434,22 @@ struct RowText<'a> {
     icons: &'a Icons,
     date: String,
     size: String,
+    /// Vue des résultats de recherche : dossier de l'élément, à la place du type
+    location: Option<String>,
     icon: Option<String>,
     icon_size: f32,
     body: f32,
+}
+
+/// Dossier d'un résultat de recherche, relatif au dossier de départ (« ./Cours/2024 »)
+/// ou au dossier personnel (« ~/Documents »)
+fn location_of(p: &Path, base: &Path, mark: &str) -> String {
+    let parent = p.parent().unwrap_or(p);
+    match parent.strip_prefix(base) {
+        Ok(rest) if rest.as_os_str().is_empty() => mark.to_string(),
+        Ok(rest) => format!("{mark}/{}", rest.display()),
+        Err(_) => parent.display().to_string(),
+    }
 }
 
 /// Clic simple ou double selon le réglage de Nautilus, Ctrl et Maj pour la sélection multiple
@@ -7376,7 +7678,16 @@ fn paint_row(ui: &egui::Ui, rect: Rect, e: &Entry, sel: bool, hovered: bool, sho
         .text(pos2(name_x, cy), Align2::LEFT_CENTER, name, FontId::proportional(row.body), color);
     let small = FontId::proportional(row.body * 0.92);
     if show_kind {
-        painter.text(pos2(c.kind, cy), Align2::LEFT_CENTER, e.kind.label(), small.clone(), weak);
+        match &row.location {
+            // Emplacement coupé à la largeur de la colonne
+            Some(loc) => {
+                let clip = Rect::from_min_max(pos2(c.kind, rect.top()), pos2(c.size - 8.0, rect.bottom()));
+                painter.with_clip_rect(clip).text(pos2(c.kind, cy), Align2::LEFT_CENTER, loc, small.clone(), weak);
+            }
+            None => {
+                painter.text(pos2(c.kind, cy), Align2::LEFT_CENTER, e.kind.label(), small.clone(), weak);
+            }
+        }
     }
     painter.text(pos2(c.size, cy), Align2::LEFT_CENTER, &row.size, small.clone(), weak);
     painter.text(pos2(c.date, cy), Align2::LEFT_CENTER, &row.date, small, weak);
@@ -7619,6 +7930,8 @@ struct MenuInfo<'a> {
     saved_server: bool,
     /// Disques SharePoint (vue Réseau seulement, sinon vide)
     sharepoint: &'a [sharepoint::Drive],
+    /// Vue étiquette, recherche, Récents ou Favoris : l'élément est ailleurs
+    special: bool,
 }
 
 fn item_menu(ui: &mut egui::Ui, e: &Entry, m: &MenuInfo, actions: &mut Vec<Action>) {
@@ -7695,6 +8008,9 @@ fn item_menu(ui: &mut egui::Ui, e: &Entry, m: &MenuInfo, actions: &mut Vec<Actio
     // Étiquettes et favoris en haut du menu : un menu plus haut que l'écran est
     // coupé en bas, et ces commandes servent souvent
     msep(ui);
+    if m.special && mitem(ui, t!("Ouvrir l'emplacement"), "", true) {
+        actions.push(Action::OpenLocation(p.clone()));
+    }
     if mitem(ui, t!("Étiquettes…"), "", true) {
         actions.push(Action::EditTags(p.clone()));
     }
@@ -7928,6 +8244,9 @@ fn paint_drop(ui: &egui::Ui, rect: Rect) {
 
 /// Titre d'onglet : nom du dossier, ou nom de l'emplacement spécial
 fn tab_title(p: &Path) -> String {
+    if search::is_search_path(p) {
+        return t!("Recherche").into();
+    }
     if let Some(name) = tags::tag_of_path(p) {
         return name;
     }
@@ -8133,7 +8452,7 @@ fn column_clicks(resp: &egui::Response, e: &Entry, dir: &Path, is_last: bool, si
 }
 
 fn matches_virtual(p: &Path) -> bool {
-    p == recent_path() || p == starred_path() || p == network_path() || tags::is_tag_path(p)
+    p == recent_path() || p == starred_path() || p == network_path() || tags::is_tag_path(p) || search::is_search_path(p)
 }
 
 fn server_id() -> egui::Id {
@@ -8417,6 +8736,8 @@ fn path_bar(
             let l = label.as_str();
             let name = if tags::is_tag_path(&path) {
                 "tag-symbolic"
+            } else if search::is_search_path(&path) {
+                "edit-find-symbolic"
             } else if l == "Dossier personnel" {
                 "user-home-symbolic"
             } else if l == "Corbeille" {

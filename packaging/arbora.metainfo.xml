@@ -99,6 +99,11 @@
     <display_length compare="ge">720</display_length>
   </requires>
   <releases>
+    <release version="1.11.0" date="2026-12-01">
+      <description>
+        <p>Search in subfolders or everywhere: results appear while searching, with a Location column, tag search through the tag index, excluded folders in Preferences, and Open Location in special views.</p>
+      </description>
+    </release>
     <release version="1.10.0" date="2026-11-29">
       <description>
         <p>Export and import tags: one text file with all tags, colours and tagged items, to move them to another computer or keep a copy. Importing only adds tags and can be undone.</p>

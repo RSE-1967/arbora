@@ -36,6 +36,7 @@ mod ops;
 mod preview;
 mod settings;
 mod sharepoint;
+mod search;
 mod sorting;
 mod tags;
 mod theme;

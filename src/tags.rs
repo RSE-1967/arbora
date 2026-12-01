@@ -898,6 +898,15 @@ pub fn files_under(paths: &[PathBuf], max: usize, cancel: &AtomicBool) -> Vec<Pa
     out
 }
 
+/// Tous les éléments étiquetés connus (index local et fichiers vus), pour la recherche
+pub fn known_items() -> Vec<(PathBuf, Vec<String>)> {
+    let s = store();
+    let mut v: Vec<(PathBuf, Vec<String>)> = s.local.iter().chain(s.known.iter()).map(|(p, t)| (p.clone(), t.clone())).collect();
+    v.sort_by(|a, b| a.0.cmp(&b.0));
+    v.dedup_by(|a, b| a.0 == b.0);
+    v
+}
+
 /// Étiquettes masquées (pour `suggest`, appelé hors du fil d'interface)
 pub fn hidden_list() -> Vec<String> {
     store().hidden.clone()
