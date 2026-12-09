@@ -7532,6 +7532,15 @@ fn tag_color(c: u8) -> Option<Color32> {
         5 => Color32::from_rgb(0xf6, 0xd3, 0x2d),
         6 => Color32::from_rgb(0xe0, 0x1b, 0x24),
         7 => Color32::from_rgb(0xff, 0x78, 0x00),
+        // Couleurs en plus (palette de GNOME)
+        8 => Color32::from_rgb(0xe6, 0x61, 0x9b),
+        9 => Color32::from_rgb(0x21, 0x90, 0xa4),
+        10 => Color32::from_rgb(0x98, 0x6a, 0x44),
+        11 => Color32::from_rgb(0x26, 0xa2, 0x69),
+        12 => Color32::from_rgb(0x1a, 0x5f, 0xb4),
+        13 => Color32::from_rgb(0xa5, 0x1d, 0x2d),
+        14 => Color32::from_rgb(0xc0, 0x61, 0xcb),
+        15 => Color32::from_rgb(0x5e, 0x5c, 0x64),
         _ => return None,
     })
 }
@@ -7545,6 +7554,14 @@ fn tag_color_name(c: u8) -> &'static str {
         5 => t!("Jaune"),
         6 => t!("Rouge"),
         7 => t!("Orange"),
+        8 => t!("Rose"),
+        9 => t!("Turquoise"),
+        10 => t!("Brun"),
+        11 => t!("Vert foncé"),
+        12 => t!("Bleu foncé"),
+        13 => t!("Bordeaux"),
+        14 => t!("Lilas"),
+        15 => t!("Anthracite"),
         _ => t!("Sans couleur"),
     }
 }
@@ -7603,17 +7620,35 @@ fn paint_tag_dots(ui: &egui::Ui, icon: Rect, names: &[String]) {
 }
 
 /// Choix de couleur : une pastille cliquable par couleur
+/// Les 16 couleurs sur deux lignes de 8 (le survol donne le nom)
 fn color_choice(ui: &mut egui::Ui, color: &mut u8) {
-    for c in 0..tags::COLORS {
-        let (rect, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
-        if *color == c {
-            ui.painter().circle_stroke(rect.center(), 10.0, egui::Stroke::new(2.0_f32, ui.visuals().selection.bg_fill));
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        for row in 0..2u8 {
+            ui.horizontal(|ui| {
+                for c in row * 8..(row * 8 + 8).min(tags::COLORS) {
+                    let (rect, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
+                    if *color == c {
+                        ui.painter().circle_stroke(rect.center(), 10.0, egui::Stroke::new(2.0_f32, ui.visuals().selection.bg_fill));
+                    }
+                    paint_tag_dot(ui, rect.center(), 7.0, c);
+                    // Les couleurs 8 à 15 n'existent pas dans le Finder ni dans Dolphin
+                    let tip = if c < 8 {
+                        tag_color_name(c).to_string()
+                    } else {
+                        tf!("{} (reconnue uniquement dans Arbora)", tag_color_name(c))
+                    };
+                    if resp.on_hover_text(tip).clicked() {
+                        *color = c;
+                    }
+                }
+            });
+            // Sous la deuxième rangée, rappel qu'elle n'est pas compatible ailleurs
+            if row == 1 {
+                ui.label(RichText::new(t!("Deuxième rangée : couleurs reconnues uniquement dans Arbora")).small().weak());
+            }
         }
-        paint_tag_dot(ui, rect.center(), 7.0, c);
-        if resp.on_hover_text(tag_color_name(c)).clicked() {
-            *color = c;
-        }
-    }
+    });
 }
 
 /// Vérification avant de renommer ou de supprimer : les éléments de l'index, cochés

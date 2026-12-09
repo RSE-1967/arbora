@@ -32,9 +32,11 @@ pub const ATTR: &str = "user.xdg.tags";
 /// Début du chemin virtuel d'une étiquette (« tag:///Examens »)
 const PREFIX: &str = "tag:///";
 
-/// Couleurs dans l'ordre du Finder : 0 aucune, 1 gris, 2 vert, 3 violet, 4 bleu,
-/// 5 jaune, 6 rouge, 7 orange
-pub const COLORS: u8 = 8;
+/// Couleurs : 0 aucune, puis les 7 du Finder dans son ordre (1 gris, 2 vert,
+/// 3 violet, 4 bleu, 5 jaune, 6 rouge, 7 orange), puis 8 de plus propres à Arbora
+/// (8 rose, 9 turquoise, 10 brun, 11 vert foncé, 12 bleu foncé, 13 bordeaux,
+/// 14 lilas, 15 anthracite). Les numéros 0 à 7 restent compatibles avec le Finder.
+pub const COLORS: u8 = 16;
 
 /// Une étiquette connue d'Arbora et sa couleur
 #[derive(Clone, Debug, PartialEq)]
@@ -638,6 +640,14 @@ pub fn color_from_name(s: &str) -> Option<u8> {
         "jaune" | "yellow" | "gelb" | "giallo" => 5,
         "rouge" | "red" | "rot" | "rosso" => 6,
         "orange" | "arancione" => 7,
+        "rose" | "pink" | "rosa" => 8,
+        "turquoise" | "teal" | "türkis" | "turkis" | "turchese" => 9,
+        "brun" | "marron" | "brown" | "braun" | "marrone" => 10,
+        "vertfonce" | "vertfoncé" | "darkgreen" | "dunkelgrün" | "dunkelgrun" | "verdescuro" => 11,
+        "bleufonce" | "bleufoncé" | "darkblue" | "dunkelblau" | "bluscuro" => 12,
+        "bordeaux" | "burgundy" | "weinrot" | "bordò" | "bordo" => 13,
+        "lilas" | "lilac" | "flieder" | "lilla" => 14,
+        "anthracite" | "charcoal" | "anthrazit" | "antracite" => 15,
         _ => return None,
     })
 }
@@ -1525,7 +1535,7 @@ mod tests {
     fn index() {
         let mut s = Store::default();
         s.parse("# x\nD\tExamens\t6\nD\tBrouillon\t99\nL\t/clé/a.pdf\tExamens,Cours/1re\nK\t/doc/b.txt\tcours\nL\t\tvide\n");
-        assert_eq!(s.defs, vec![TagDef { name: "Examens".into(), color: 6 }, TagDef { name: "Brouillon".into(), color: 7 }]);
+        assert_eq!(s.defs, vec![TagDef { name: "Examens".into(), color: 6 }, TagDef { name: "Brouillon".into(), color: COLORS - 1 }]);
         assert_eq!(s.find("examens"), vec![PathBuf::from("/clé/a.pdf")]);
         assert_eq!(s.find("Cours"), vec![PathBuf::from("/clé/a.pdf"), PathBuf::from("/doc/b.txt")]);
         let mut t = Store::default();
@@ -1572,6 +1582,8 @@ mod tests {
         assert_eq!(r[1].color, Some(6));
         assert_eq!(color_from_name("Grün"), Some(2));
         assert_eq!(color_from_name("fuchsia"), None);
+        assert_eq!(color_from_name("Vert foncé"), Some(11));
+        assert_eq!(color_from_name("Anthracite"), Some(15));
         let mut s = Store::default();
         s.defaults_done = true;
         let mut t = Store::default();

@@ -6,7 +6,9 @@
 #
 # Chaque bloc définit une étiquette :
 #   [Nom]          le nom ; « Type/Facture » range l'étiquette sous « Type »
-#   couleur =      rouge, orange, jaune, vert, bleu, violet, gris ou aucune
+#   couleur =      rouge, orange, jaune, vert, bleu, violet, gris, rose, turquoise,
+#                  brun, vert foncé, bleu foncé, bordeaux, lilas, anthracite ou aucune
+#                  (de rose à anthracite : reconnues uniquement dans Arbora)
 #                  (couleur de départ : celle choisie ensuite dans Arbora est gardée)
 #   mots =         mots qui suggèrent l'étiquette, dans le nom ou le texte du fichier
 #   dossiers =     noms de dossiers qui suggèrent l'étiquette

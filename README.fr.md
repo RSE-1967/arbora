@@ -50,7 +50,7 @@ Windows, il suit les codes de Windows 11. Anciennement RSE-FS.
 | **Aperçus** | Images, PDF, `.docx`, `.xlsx`, `.odt`, `.ods`, `.odp`, anciens `.doc` et `.xls`, texte et code, archives. Espace ouvre un aperçu rapide, comme sur Mac. |
 | **Vues** | Liste, grille avec taille d'icônes réglable, colonnes comme le Finder. |
 | **Au quotidien** | Onglets, recherche dans le dossier, les sous-dossiers ou partout (résultats au fil de la recherche), tri sur plusieurs critères, annulation, copies en arrière-plan, glisser-déposer, favoris, repères sur les fichiers coupés et copiés. |
-| **Étiquettes** | Étiquettes de statut prêtes à l'emploi (À traiter, Fait…), étiquettes de couleur sur les fichiers et les dossiers, fichier de règles pour son propre vocabulaire, suggestions d'après le nom, le dossier et le texte des documents, vue de tout ce qui porte une étiquette, recherche `#examens`. Compatibles avec Dolphin (KDE) sous Linux ; index local sur les clés USB et SharePoint. |
+| **Étiquettes** | Étiquettes de statut prêtes à l'emploi (À traiter, Fait…), étiquettes en 16 couleurs sur les fichiers et les dossiers (8 communes avec le Finder, 8 reconnues uniquement dans Arbora), fichier de règles pour son propre vocabulaire, suggestions d'après le nom, le dossier et le texte des documents, vue de tout ce qui porte une étiquette, recherche `#examens`. Compatibles avec Dolphin (KDE) sous Linux ; index local sur les clés USB et SharePoint. |
 | **Créer** | Documents texte, Markdown, Word, Excel et LibreOffice depuis le clic droit. |
 | **Archives** | Extraire et compresser en ZIP, tar.gz, tar.xz, tar.zst et 7z. |
 | **Réseau** | Serveurs SMB, SFTP, FTP, WebDAV et NFS, mots de passe dans le trousseau du système. |

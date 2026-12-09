@@ -419,7 +419,9 @@ ils s'ouvrent par leur chemin `\\serveur\partage`.
 
 Une étiquette range un fichier ou un dossier par thème, où qu'il se trouve. Clic droit,
 puis « Étiquettes… » : on coche les étiquettes voulues, ou on en crée une avec sa
-couleur. Pour un dossier, la case « Appliquer aussi au contenu des dossiers » étiquette
+couleur parmi seize, sur deux rangées. Les huit de la première rangée sont aussi
+reconnues par le Finder (Mac) et Dolphin (KDE) ; celles de la deuxième rangée sont
+reconnues uniquement dans Arbora (ailleurs, l'étiquette reste, sans sa couleur). Pour un dossier, la case « Appliquer aussi au contenu des dossiers » étiquette
 en plus tout ce qu'il contient, sous-dossiers compris (éléments cachés exclus, 50 000
 au plus) : les étiquettes cochées sont ajoutées, celles qu'on a décochées sont retirées,
 les autres étiquettes du contenu ne changent pas. Le travail se fait en arrière-plan,

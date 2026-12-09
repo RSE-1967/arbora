@@ -407,7 +407,7 @@ garder les étiquettes derrière `read`, `write` et `copy` :
   code Windows 123 ou 50) : index local.
 
 L'index (`~/.local/share/arbora/etiquettes`, texte, une ligne par entrée) tient trois
-listes : `D` les étiquettes et leur couleur (0 à 7, l'ordre du Finder), `L` les
+listes : `D` les étiquettes et leur couleur (0 à 15 : 0 à 7 dans l'ordre du Finder, 8 à 15 propres à Arbora), `L` les
 étiquettes gardées seulement ici, `K` les fichiers étiquetés déjà vus sur le disque.
 Il est protégé par un verrou, car `fs_ops::read_dir` lit les étiquettes dans le fil de
 lecture des dossiers (`Entry::tags`). `DirReader` n'essaie l'attribut qu'une fois par
