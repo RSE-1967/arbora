@@ -143,9 +143,12 @@ ceux de même date par nom.
 
 Date et Taille commencent par les plus récents et les plus gros. Le tri choisi est
 gardé d'une séance à l'autre ; tant qu'aucun tri n'a été choisi, c'est celui de
-Nautilus qui s'applique. Le tri est « naturel »,
-comme dans Nautilus : « photo2 » vient avant « photo10 », et les accents et majuscules
-sont ignorés. La recherche les ignore aussi : « ecole » trouve « École ».
+Nautilus qui s'applique ; « Tri de GNOME Fichiers », dans le menu de la vue, y revient
+après un tri choisi dans Arbora. Les noms sont rangés exactement comme dans GNOME
+Fichiers : « photo2 » vient avant « photo10 », les accents, les majuscules et la
+ponctuation ne départagent qu'en dernier (« _Modèles » et « @archives » se rangent avec
+les M et les A), les noms qui commencent par un nombre viennent avant les lettres, et
+« rapport.pdf » vient avant « rapport-2.pdf ». La recherche les ignore aussi : « ecole » trouve « École ».
 
 ### Recherche
 
@@ -177,8 +180,11 @@ séparés par des virgules, avec ou sans leur numérotation (« Calibre » ignor
 
 ### Aperçu
 
-Le panneau de droite montre le fichier sélectionné. La touche Espace ouvre l'aperçu
-rapide en grand, et les flèches passent d'un fichier à l'autre sans le fermer.
+Le panneau de droite montre le fichier sélectionné. L'aperçu y prend toute la hauteur
+disponible ; dessous, une ligne résume le type, la taille et la date, et le survol du
+nom donne l'emplacement. « Détails », replié, donne le reste (taille exacte, date de
+création, droits, emplacement). La touche Espace ouvre l'aperçu rapide en grand, et les
+flèches passent d'un fichier à l'autre sans le fermer.
 
 - Images (PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, SVG), avec miniatures en vue grille.
 - Texte et code source.
@@ -413,7 +419,11 @@ ils s'ouvrent par leur chemin `\\serveur\partage`.
 
 Une étiquette range un fichier ou un dossier par thème, où qu'il se trouve. Clic droit,
 puis « Étiquettes… » : on coche les étiquettes voulues, ou on en crée une avec sa
-couleur. Avec plusieurs éléments sélectionnés, une case à moitié cochée signifie que
+couleur. Pour un dossier, la case « Appliquer aussi au contenu des dossiers » étiquette
+en plus tout ce qu'il contient, sous-dossiers compris (éléments cachés exclus, 50 000
+au plus) : les étiquettes cochées sont ajoutées, celles qu'on a décochées sont retirées,
+les autres étiquettes du contenu ne changent pas. Le travail se fait en arrière-plan,
+avec progression et Annuler, et Ctrl+Z remet tout comme avant. Avec plusieurs éléments sélectionnés, une case à moitié cochée signifie que
 certains seulement ont l'étiquette ; on peut la laisser ainsi. Un nom comme
 « Cours/1re année » range l'étiquette sous « Cours » : cliquer sur « Cours » montre
 aussi tout ce qui est étiqueté « Cours/1re année ».

@@ -67,6 +67,19 @@ pub fn build(path: &Path) -> Preview {
 /// Largeur d'affichage voulue pour un PDF, en pixels de l'écran, mémorisée par `show`
 pub const PDF_PX_ID: &str = "pdf_px_voulu";
 
+/// Hauteur laissée à l'aperçu dans le panneau latéral, fixée par l'application à
+/// chaque image d'après la hauteur du panneau (les informations prennent le reste)
+const PANEL_H_ID: &str = "apercu_hauteur_panneau";
+
+pub fn set_panel_height(ctx: &egui::Context, h: f32) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(PANEL_H_ID), h));
+}
+
+/// Hauteur de l'aperçu dans le panneau (340 points si elle n'a pas été fixée)
+pub fn panel_height(ctx: &egui::Context) -> f32 {
+    ctx.data(|d| d.get_temp::<f32>(egui::Id::new(PANEL_H_ID))).unwrap_or(340.0)
+}
+
 /// Filtrage des images réduites à l'affichage. Sans mipmaps, une photo de 4000 px
 /// montrée sur 500 ne lit qu'un pixel sur huit : image granuleuse et floue à la fois.
 const SMOOTH: egui::TextureOptions =
@@ -790,11 +803,56 @@ fn big_icon(ui: &mut egui::Ui, icons: &crate::icons::Icons, path: &Path, kind: F
     icons.paint_entry(ui, r, path, kind, uri.as_deref(), egui::Color32::WHITE);
 }
 
+/// Informations du panneau, en peu de place pour laisser l'aperçu grandir :
+/// le nom, une ligne « type · taille · date », et le reste dans « Détails » (replié,
+/// retenu). Le survol du nom donne l'emplacement complet.
+fn compact_info(ui: &mut egui::Ui, p: &Preview) {
+    ui.add_space(6.0);
+    let parent = p.path.parent().map(|x| x.display().to_string()).unwrap_or_default();
+    ui.add(egui::Label::new(RichText::new(p.name.as_str()).size(14.0).strong()).wrap()).on_hover_text(&parent);
+    let mut line = vec![p.kind.label().to_string()];
+    if !p.is_dir {
+        line.push(fs_ops::human_size(p.size));
+    }
+    // Première information propre au type (pages, dimensions…), si elle est courte
+    if let Some((k, v)) = p.extra.first().filter(|(_, v)| v.chars().count() <= 24) {
+        line.push(format!("{k} {v}"));
+    }
+    line.push(fs_ops::format_time(p.modified));
+    ui.add(egui::Label::new(RichText::new(line.join(" · ")).weak().small()).wrap());
+    egui::CollapsingHeader::new(RichText::new(t!("Détails")).small())
+        .id_salt("pv_details")
+        .default_open(false)
+        .show(ui, |ui| {
+            egui::Grid::new("pv_info_court").num_columns(2).spacing([10.0, 3.0]).show(ui, |ui| {
+                let mut row = |k: &str, v: String| {
+                    ui.label(RichText::new(k).weak().small());
+                    ui.add(egui::Label::new(RichText::new(v).small()).wrap());
+                    ui.end_row();
+                };
+                if !p.is_dir {
+                    row(t!("Taille"), tf!("{} ({} octets)", fs_ops::human_size(p.size), p.size));
+                }
+                for (k, v) in &p.extra {
+                    row(k.as_str(), v.clone());
+                }
+                if p.created.is_some() {
+                    row(t!("Créé"), fs_ops::format_time(p.created));
+                }
+                if let Some(perm) = &p.permissions {
+                    row(t!("Droits"), perm.clone());
+                }
+                row(t!("Emplacement"), parent.clone());
+            });
+        });
+}
+
 pub fn show(ui: &mut egui::Ui, icons: &crate::icons::Icons, p: &Preview, large: bool) -> Option<usize> {
     let mut nav = None;
     ui.push_id(("preview", large), |ui| {
         // Aperçu rapide : presque toute la hauteur de la fenêtre, comme Sushi
-        let max_h = if large { (ui.ctx().screen_rect().height() - 190.0).max(420.0) } else { 340.0 };
+        // Panneau : toute la hauteur moins une petite place pour les informations
+        let max_h = if large { (ui.ctx().screen_rect().height() - 190.0).max(420.0) } else { panel_height(ui.ctx()) };
         let frame = egui::Frame::none()
             .fill(ui.visuals().extreme_bg_color)
             .rounding(8.0)
@@ -912,7 +970,7 @@ pub fn show(ui: &mut egui::Ui, icons: &crate::icons::Icons, p: &Preview, large: 
                 // Place disponible, puis largeur en pixels entiers de l'écran
                 let ppp = ui.ctx().pixels_per_point();
                 let aspect = size[1] as f32 / size[0].max(1) as f32;
-                let max = egui::vec2(ui.available_width() - 2.0, if large { max_h + 120.0 } else { 420.0 });
+                let max = egui::vec2(ui.available_width() - 2.0, if large { max_h + 120.0 } else { max_h });
                 let w_pt = max.x.min(max.y / aspect).max(40.0);
                 let px = (w_pt * ppp).round();
                 let disp = egui::vec2(px / ppp, px / ppp * aspect);
@@ -969,6 +1027,10 @@ pub fn show(ui: &mut egui::Ui, icons: &crate::icons::Icons, p: &Preview, large: 
             }
         }
 
+        if !large {
+            compact_info(ui, p);
+            return;
+        }
         ui.add_space(10.0);
         ui.add(egui::Label::new(RichText::new(p.name.as_str()).size(16.0).strong()).wrap());
         ui.label(RichText::new(p.kind.label()).weak());

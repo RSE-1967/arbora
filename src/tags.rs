@@ -859,6 +859,69 @@ pub fn suggest(path: &Path, text: Option<&str>, rules: &[Rule], existing: &[Stri
     out
 }
 
+/// Éléments à étiqueter : ceux choisis, puis, si `recursive`, tout le contenu des
+/// dossiers choisis (fichiers et sous-dossiers, sans les éléments cachés ni les
+/// dossiers techniques), sans suivre les liens. `max` limite le nombre.
+pub fn items_under(paths: &[PathBuf], recursive: bool, max: usize, cancel: &AtomicBool) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = paths.to_vec();
+    if !recursive {
+        return out;
+    }
+    let mut stack: Vec<PathBuf> = paths.iter().filter(|p| p.is_dir()).cloned().collect();
+    while let Some(dir) = stack.pop() {
+        if out.len() >= max || cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with('.') {
+                continue;
+            }
+            match e.file_type() {
+                Ok(t) if t.is_dir() => {
+                    out.push(e.path());
+                    if !SKIP.contains(&name.as_ref()) {
+                        stack.push(e.path());
+                    }
+                }
+                Ok(t) if t.is_file() => out.push(e.path()),
+                _ => {}
+            }
+        }
+    }
+    out.truncate(max);
+    out
+}
+
+/// Ajoute `add` et retire `remove` sur chaque élément (dans un fil). Les autres
+/// étiquettes des éléments ne bougent pas. Renvoie les étiquettes d'avant (Ctrl+Z).
+pub fn edit_many(items: &[PathBuf], add: &[String], remove: &[String], cancel: &AtomicBool, done: &AtomicUsize) -> Applied {
+    let mut r = Applied::default();
+    for p in items {
+        if cancel.load(Ordering::Relaxed) {
+            r.cancelled = true;
+            break;
+        }
+        done.fetch_add(1, Ordering::Relaxed);
+        let before = read(p);
+        let mut next: Vec<String> = before.iter().filter(|t| !remove.iter().any(|x| same(x, t))).cloned().collect();
+        for a in add {
+            if !next.iter().any(|t| same(t, a)) {
+                next.push(a.clone());
+            }
+        }
+        if next != before {
+            match write(p, &next) {
+                Ok(()) => r.items.push((p.clone(), before)),
+                Err(e) => r.errors.push(format!("{} : {e}", p.display())),
+            }
+        }
+    }
+    r
+}
+
 /// Fichiers à analyser : les fichiers choisis, et le contenu des dossiers choisis
 /// (sous-dossiers compris, sans les éléments cachés). `max` limite le nombre.
 pub fn files_under(paths: &[PathBuf], max: usize, cancel: &AtomicBool) -> Vec<PathBuf> {
@@ -1596,6 +1659,33 @@ mod tests {
         // L'export contient le fichier
         let (t, n) = export_text(None);
         assert!(n >= 1 && t.contains("ZzImporte") && t.starts_with(EXPORT_HEADER));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Étiquetage récursif : contenu et sous-dossiers, autres étiquettes gardées
+    #[test]
+    fn recursif() {
+        let dir = std::env::temp_dir().join(format!("arbora-tags-rec-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("sous/plus")).unwrap();
+        fs::create_dir_all(dir.join(".cache")).unwrap();
+        for f in ["a.txt", "sous/b.txt", "sous/plus/c.txt", ".cache/x"] {
+            fs::write(dir.join(f), "x").unwrap();
+        }
+        let (c, d) = (AtomicBool::new(false), AtomicUsize::new(0));
+        let items = items_under(&[dir.clone()], true, 1000, &c);
+        assert_eq!(items.len(), 6); // dossier, a, sous, b, plus, c (pas .cache)
+        assert_eq!(items_under(&[dir.clone()], false, 1000, &c), vec![dir.clone()]);
+        let b = dir.join("sous/b.txt");
+        write(&b, &v(&["ZzGarde", "ZzVieux"])).unwrap();
+        let r = edit_many(&items, &v(&["ZzRec"]), &v(&["zzvieux"]), &c, &d);
+        assert_eq!(r.items.len(), 6);
+        assert_eq!(read(&b), v(&["ZzGarde", "ZzRec"]));
+        assert_eq!(read(&dir.join("sous/plus/c.txt")), v(&["ZzRec"]));
+        assert!(read(&dir.join(".cache/x")).is_empty());
+        let errs = undo(&TagUndo { items: r.items, before: snapshot() });
+        assert!(errs.is_empty());
+        assert_eq!(read(&b), v(&["ZzGarde", "ZzVieux"]));
         let _ = fs::remove_dir_all(&dir);
     }
 

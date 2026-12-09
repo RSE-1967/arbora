@@ -344,6 +344,36 @@ de session est un raccourci `~/.config/autostart/arbora-sharepoint.desktop` qui 
 `arbora --mount-sharepoint`, tenu à jour à chaque enregistrement. Linux seulement
 (`sharepoint::supported`).
 
+### Étiquetage d'une sélection, récursif ou non
+
+« Appliquer » dans le dialogue des étiquettes calcule deux listes : à ajouter (cases
+cochées) et à retirer (cases décochées qu'au moins un élément portait). `start_tag_edit`
+lance un `TagJob` : `tags::items_under` liste les éléments (le contenu des dossiers si
+l'option récursive est cochée), puis `tags::edit_many` les modifie et renvoie les
+étiquettes d'avant pour Ctrl+Z (`Undo::Tags`). `TagJob::total` est atomique, car il
+n'est connu qu'après le parcours.
+
+### Place de l'aperçu dans le panneau
+
+`preview_panel` calcule la hauteur de l'aperçu à chaque image (hauteur du panneau moins
+la place des informations, plus une ligne pour la navigation d'un PDF de plusieurs
+pages) et la transmet par `preview::set_panel_height` ; `preview::show`, `show_docx` et
+`show_sheet` la lisent avec `panel_height`. Dans le panneau, les informations passent
+par `compact_info` (une ligne, puis « Détails » replié) ; l'aperçu rapide garde la
+grille complète.
+
+### Ordre des noms
+
+`natural::compare` reproduit `g_utf8_collate_key_for_filename` de GLib, utilisé par
+Nautilus : le nom est coupé en morceaux (point, nombre, texte), comparés dans l'ordre ;
+un point passe avant un nombre, un nombre avant du texte ; les nombres par valeur ; le
+texte par niveaux comme la collation de glibc : lettres seules sans accents ni casse
+(ponctuation et espaces ignorés), puis accents, puis casse (minuscule d'abord), puis
+texte exact. Les lettres sont rangées dans un tampon sur la pile (64 caractères) : pas
+d'allocation pour les noms courants ; les niveaux 2 à 4 ne sont calculés qu'en cas
+d'égalité. `nautilus_sort` (app.rs) traduit les réglages de tri de Nautilus ;
+`Action::SortReset` y revient en vidant le tri propre à Arbora.
+
 ### Recherche dans les sous-dossiers et « Partout »
 
 `search.rs` (sans dépendance d'interface) : `Query` lit le texte (mots et `#étiquettes`,

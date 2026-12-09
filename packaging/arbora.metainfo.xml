@@ -99,6 +99,11 @@
     <display_length compare="ge">720</display_length>
   </requires>
   <releases>
+    <release version="1.12.0" date="2026-12-09">
+      <description>
+        <p>Names are sorted exactly like GNOME Files: punctuation, accents and case only break ties, names starting with a number come first. A menu entry goes back to the GNOME Files sorting. The preview panel gives most of its height to the preview: file information fits on one line, the rest is under Details. Tags can be applied to a folder and everything inside it, with undo.</p>
+      </description>
+    </release>
     <release version="1.11.0" date="2026-12-01">
       <description>
         <p>Search in subfolders or everywhere: results appear while searching, with a Location column, tag search through the tag index, excluded folders in Preferences, and Open Location in special views.</p>

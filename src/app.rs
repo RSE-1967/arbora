@@ -239,9 +239,12 @@ struct TagScan {
 /// Renommage, fusion ou suppression en cours sur les fichiers (fil séparé)
 struct TagJob {
     label: String,
-    /// `None` : import d'un fichier d'export
+    /// `None` : import d'un fichier d'export, ou étiquettes posées sur une sélection
     op: Option<tags::TagOp>,
-    total: usize,
+    /// Import d'un fichier d'export (message de fin propre à l'import)
+    import: bool,
+    /// Nombre d'éléments, connu seulement après le parcours des dossiers
+    total: Arc<std::sync::atomic::AtomicUsize>,
     done: Arc<std::sync::atomic::AtomicUsize>,
     cancel: Arc<std::sync::atomic::AtomicBool>,
     rx: mpsc::Receiver<tags::Applied>,
@@ -281,6 +284,9 @@ struct TagDialog {
     new_name: String,
     new_color: u8,
     focus: bool,
+    /// Appliquer aussi au contenu des dossiers choisis (sous-dossiers compris)
+    recursive: bool,
+    has_dir: bool,
 }
 
 /// Travail d'archive en cours (compression, extraction) : son résultat est l'élément créé
@@ -336,6 +342,8 @@ enum Action {
     SortToggle(usize),
     SortSet(usize, SortBy),
     SortRemove(usize),
+    /// Revenir au tri de GNOME Fichiers
+    SortReset,
     StartRename(PathBuf),
     Trash(PathBuf),
     NewFile(NewKind),
@@ -1870,6 +1878,11 @@ impl FileManager {
                         add = true;
                     }
                 });
+                if d.has_dir {
+                    ui.add_space(8.0);
+                    ui.checkbox(&mut d.recursive, t!("Appliquer aussi au contenu des dossiers (sous-dossiers compris)"))
+                        .on_hover_text(t!("Les étiquettes cochées sont ajoutées à tout ce que contiennent les dossiers, les étiquettes décochées en sont retirées ; les autres ne changent pas."));
+                }
                 ui.add_space(4.0);
             },
         );
@@ -1891,35 +1904,25 @@ impl FileManager {
         }
         match answer {
             Some(1) => {
-                let mut errors = 0;
-                for p in &d.paths {
-                    let cur = tags::read(p);
-                    let mut next: Vec<String> = cur
-                        .iter()
-                        .filter(|t| !d.rows.iter().any(|r| r.now == 0 && tags::same(&r.name, t)))
-                        .cloned()
-                        .collect();
-                    for r in d.rows.iter().filter(|r| r.now == 2) {
-                        if !next.iter().any(|t| tags::same(t, &r.name)) {
-                            next.push(r.name.clone());
-                        }
-                    }
-                    if next != cur {
-                        if let Err(e) = tags::write(p, &next) {
-                            errors += 1;
-                            self.error(tf!("Impossible d'étiqueter « {} » : {}", name_of(p), e));
-                        }
-                    }
-                }
+                // Cochées : ajoutées. Décochées alors qu'au moins un élément les avait :
+                // retirées. À moitié cochées ou jamais posées : rien ne change, ce qui
+                // protège les étiquettes propres au contenu des dossiers.
+                let add: Vec<String> = d.rows.iter().filter(|r| r.now == 2).map(|r| r.name.clone()).collect();
+                let remove: Vec<String> = d.rows.iter().filter(|r| r.now == 0 && r.before != 0).map(|r| r.name.clone()).collect();
                 for r in d.rows.iter().filter(|r| r.now == 2 && r.before != 2) {
                     if tags::is_hidden(&r.name) {
                         tags::set_hidden(&r.name, false);
                     }
                 }
-                if errors == 0 && d.rows.iter().any(|r| r.now != r.before) {
-                    self.info(t!("Étiquettes enregistrées"));
+                let recursive = d.recursive && d.has_dir;
+                if (add.is_empty() && remove.is_empty()) || (!recursive && d.rows.iter().all(|r| r.now == r.before)) {
+                    self.after_tags_change();
+                } else if self.tag_job.is_some() {
+                    self.error(t!("Une opération sur les étiquettes est déjà en cours"));
+                    self.tag_dialog = Some(d);
+                } else {
+                    self.start_tag_edit(d.paths, add, remove, recursive);
                 }
-                self.after_tags_change();
             }
             Some(_) => {}
             None => self.tag_dialog = Some(d),
@@ -1946,12 +1949,12 @@ impl FileManager {
         let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
         let (d, c, o, ctx) = (done.clone(), cancel.clone(), op.clone(), self.ctx.clone());
-        let total = paths.len();
+        let total = Arc::new(std::sync::atomic::AtomicUsize::new(paths.len()));
         std::thread::spawn(move || {
             let _ = tx.send(tags::apply(&o, &paths, &c, &d));
             ctx.request_repaint();
         });
-        self.tag_job = Some(TagJob { label, op: Some(op), total, done, cancel, rx, before: tags::snapshot() });
+        self.tag_job = Some(TagJob { label, op: Some(op), import: false, total, done, cancel, rx, before: tags::snapshot() });
     }
 
     /// Lance l'analyse : chaque fichier est comparé au fichier de règles (dossiers,
@@ -2017,6 +2020,31 @@ impl FileManager {
         }
     }
 
+    /// Pose et retire des étiquettes sur une sélection, et sur tout le contenu des
+    /// dossiers si `recursive` : en arrière-plan, avec progression, Annuler et Ctrl+Z
+    fn start_tag_edit(&mut self, paths: Vec<PathBuf>, add: Vec<String>, remove: Vec<String>, recursive: bool) {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        let before = tags::snapshot();
+        let total = Arc::new(AtomicUsize::new(if recursive { 0 } else { paths.len() }));
+        let done = Arc::new(AtomicUsize::new(0));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (tx, rx) = mpsc::channel();
+        let (t, d, c, ctx) = (total.clone(), done.clone(), cancel.clone(), self.ctx.clone());
+        let label = if recursive {
+            tf!("Étiquettes de {} dossiers et de leur contenu", paths.iter().filter(|p| p.is_dir()).count())
+        } else {
+            tf!("Étiquettes de {} éléments", paths.len())
+        };
+        std::thread::spawn(move || {
+            // 50 000 éléments au plus : au-delà, mieux vaut procéder dossier par dossier
+            let items = tags::items_under(&paths, recursive, 50_000, &c);
+            t.store(items.len(), Ordering::Relaxed);
+            let _ = tx.send(tags::edit_many(&items, &add, &remove, &c, &d));
+            ctx.request_repaint();
+        });
+        self.tag_job = Some(TagJob { label, op: None, import: false, total, done, cancel, rx, before });
+    }
+
     /// Import en arrière-plan, comme un renommage : progression, Annuler, Ctrl+Z
     fn import_tags(&mut self, p: &Path) {
         if self.tag_job.is_some() {
@@ -2033,13 +2061,13 @@ impl FileManager {
         let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
         let (d, c, ctx) = (done.clone(), cancel.clone(), self.ctx.clone());
-        let total = e.items.len();
+        let total = Arc::new(std::sync::atomic::AtomicUsize::new(e.items.len()));
         std::thread::spawn(move || {
             let _ = tx.send(tags::import(&e, &c, &d));
             ctx.request_repaint();
         });
         let label = tf!("Import des étiquettes de « {} »", short_middle(&name_of(p), 32));
-        self.tag_job = Some(TagJob { label, op: None, total, done, cancel, rx, before });
+        self.tag_job = Some(TagJob { label, op: None, import: true, total, done, cancel, rx, before });
     }
 
     /// Portée de la recherche, gardée dans les Préférences
@@ -2327,7 +2355,7 @@ impl FileManager {
         }
         if r.cancelled {
             self.info(tf!("Opération arrêtée après {} éléments (Ctrl+Z pour revenir en arrière)", n));
-        } else if j.op.is_none() {
+        } else if j.import {
             self.info(tf!("Étiquettes importées sur {} éléments, {} introuvables sur cet ordinateur (Ctrl+Z pour annuler)", n, r.missing));
         } else if r.errors.is_empty() {
             self.info(tf!("Étiquettes changées sur {} éléments (Ctrl+Z pour annuler)", n));
@@ -3615,6 +3643,17 @@ impl FileManager {
             Action::SortToggle(i) => self.set_sort(|c| c.toggle(i)),
             Action::SortSet(i, s) => self.set_sort(|c| c.set(i, s)),
             Action::SortRemove(i) => self.set_sort(|c| c.remove(i)),
+            Action::SortReset => {
+                // Retour au tri de GNOME Fichiers : Arbora suit de nouveau ses réglages
+                let g = self.gs.clone();
+                self.sort = nautilus_sort(&g);
+                self.settings.sort.clear();
+                self.save_settings();
+                self.sort_entries();
+                for v in self.col_cache.values_mut() {
+                    sort_list(v, &self.sort, self.gs.dirs_first);
+                }
+            }
             Action::StartRename(p) => {
                 let name = name_of(&p);
                 self.rename = Some(RenameDialog { path: p, name, focus: true });
@@ -4477,6 +4516,10 @@ impl FileManager {
                         actions.push(if shift { Action::SortAdd(s) } else { Action::SortBy(s) });
                         ui.close_menu();
                     }
+                }
+                if !self.settings.sort.is_empty() && ui.button(t!("Tri de GNOME Fichiers")).on_hover_text(t!("Revenir au tri choisi dans GNOME Fichiers")).clicked() {
+                    actions.push(Action::SortReset);
+                    ui.close_menu();
                 }
                 if self.view != ViewMode::List {
                     let mut b = sort_bar;
@@ -5631,23 +5674,28 @@ impl FileManager {
     // -----------------------------------------------------------------------
 
     fn preview_panel(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+        // L'aperçu prend toute la hauteur, moins environ 110 points pour le nom, une
+        // ligne d'informations, « Détails » et les boutons. Une page de plusieurs
+        // pages perd encore la ligne de navigation.
+        let body = ui.text_style_height(&egui::TextStyle::Body);
+        let multi = matches!(self.preview.as_ref().map(|p| &p.content), Some(preview::Content::Pdf { pages, .. }) if *pages > 1);
+        let reserve = body * 5.5 + 24.0 + if multi { body + 12.0 } else { 0.0 };
+        preview::set_panel_height(ui.ctx(), (ui.available_height() - reserve).max(220.0));
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.add_space(8.0);
+                ui.add_space(4.0);
                 if let Some(p) = &self.preview {
                     if let Some(n) = preview::show(ui, &self.icons, p, false) {
                         actions.push(Action::PdfPage(n));
                     }
-                    ui.add_space(10.0);
                     if self.selected.is_some() {
+                        ui.add_space(4.0);
                         ui.horizontal(|ui| {
-                            if ui.button(t!("📂 Ouvrir")).clicked() {
+                            if ui.small_button(t!("Ouvrir")).clicked() {
                                 actions.push(Action::Open(p.path.clone()));
                             }
-                            if !p.is_dir
-                                && ui.button(t!("👁 Aperçu rapide")).on_hover_text(t!("Espace")).clicked()
-                            {
+                            if !p.is_dir && ui.small_button(t!("Aperçu rapide")).on_hover_text(t!("Espace")).clicked() {
                                 actions.push(Action::QuickLook);
                             }
                         });
@@ -6592,16 +6640,7 @@ impl FileManager {
         // Tri par défaut de Nautilus, sauf si un tri a été choisi dans Arbora
         let own_sort = SortChain::parse(&self.settings.sort).is_some();
         if !own_sort && (first || old.sort != g.sort || old.sort_reverse != g.sort_reverse) {
-            let by = match g.sort.as_str() {
-                "size" => SortBy::Size,
-                "type" => SortBy::Kind,
-                "mtime" | "atime" => SortBy::Modified,
-                _ => SortBy::Name,
-            };
-            self.sort = SortChain::single(by);
-            if g.sort_reverse {
-                self.sort.toggle(0);
-            }
+            self.sort = nautilus_sort(&g);
             reload = true;
         }
         if first || old.dirs_first != g.dirs_first {
@@ -7226,8 +7265,9 @@ impl FileManager {
                         if let Some(j) = &self.tag_job {
                             let done = j.done.load(std::sync::atomic::Ordering::Relaxed);
                             ui.label(RichText::new(short_middle(&j.label, 44)).color(pal.text));
-                            ui.add(egui::ProgressBar::new(done as f32 / j.total.max(1) as f32).desired_height(6.0));
-                            ui.label(RichText::new(tf!("{} sur {}", done, j.total)).weak().small());
+                            let total = j.total.load(std::sync::atomic::Ordering::Relaxed);
+                            ui.add(egui::ProgressBar::new(done as f32 / total.max(1) as f32).desired_height(6.0));
+                            ui.label(RichText::new(tf!("{} sur {}", done, total)).weak().small());
                             if ui.button(t!("Annuler")).clicked() {
                                 actions.push(Action::CancelTagJob);
                             }
@@ -7593,7 +7633,8 @@ fn tag_dialog_for(paths: Vec<PathBuf>) -> TagDialog {
             TagRow { name: d.name, color: d.color, before, now: before }
         })
         .collect();
-    TagDialog { paths, rows, new_name: String::new(), new_color: 0, focus: true }
+    let has_dir = paths.iter().any(|p| p.is_dir());
+    TagDialog { paths, rows, new_name: String::new(), new_color: 0, focus: true, recursive: false, has_dir }
 }
 
 /// Menu d'une étiquette de la barre latérale : ouvrir, couleur, supprimer
@@ -8300,6 +8341,22 @@ fn zoom_index(px: f32) -> usize {
         .enumerate()
         .min_by(|a, b| (a.1 - px).abs().total_cmp(&(b.1 - px).abs()))
         .map_or(3, |(i, _)| i)
+}
+
+/// Tri par défaut de GNOME Fichiers (réglages default-sort-order et
+/// default-sort-in-reverse-order)
+fn nautilus_sort(g: &gnome::GnomeSettings) -> SortChain {
+    let by = match g.sort.as_str() {
+        "size" => SortBy::Size,
+        "type" => SortBy::Kind,
+        "mtime" | "atime" => SortBy::Modified,
+        _ => SortBy::Name,
+    };
+    let mut c = SortChain::single(by);
+    if g.sort_reverse {
+        c.toggle(0);
+    }
+    c
 }
 
 /// Tri commun à la vue et aux colonnes : dossiers d'abord si demandé, puis les

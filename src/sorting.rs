@@ -154,7 +154,8 @@ impl SortChain {
     }
 
     pub fn compare<T: Sortable>(&self, a: &T, b: &T) -> Ordering {
-        let by_name = || crate::natural::compare(a.sort_key(), b.sort_key()).then_with(|| a.name().cmp(b.name()));
+        // Ordre de GNOME Fichiers (voir natural::compare)
+        let by_name = || crate::natural::compare(a.name(), b.name());
         for l in &self.0 {
             let o = match l.by {
                 SortBy::Name => by_name(),

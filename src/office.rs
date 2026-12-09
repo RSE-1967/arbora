@@ -272,7 +272,7 @@ pub fn show_docx(ui: &mut egui::Ui, doc: &RichDoc, large: bool) {
     let inner = (page_px - ml - mr).max(60.0);
 
     egui::ScrollArea::vertical()
-        .max_height(if large { 640.0 } else { 440.0 })
+        .max_height(if large { 640.0 } else { crate::preview::panel_height(ui.ctx()) })
         .auto_shrink([false, true])
         .show(ui, |ui| {
             ui.vertical_centered(|ui| {
@@ -434,7 +434,7 @@ pub fn show_sheet(ui: &mut egui::Ui, s: &SheetModel, large: bool) -> Option<usiz
     let head_fg = Color32::from_gray(90);
 
     egui::ScrollArea::both()
-        .max_height(if large { 600.0 } else { 420.0 })
+        .max_height(if large { 600.0 } else { crate::preview::panel_height(ui.ctx()) })
         .auto_shrink([false, true])
         .show(ui, |ui| {
             let (rect, _) = ui.allocate_exact_size(total, Sense::hover());
