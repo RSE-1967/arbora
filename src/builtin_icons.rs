@@ -31,6 +31,14 @@ pub fn symbolic(name: &str) -> Option<&'static str> {
         "view-columns-symbolic" => Some(
             r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M3 2h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 1.5a.5.5 0 0 0-.5.5v8a.5.5 0 0 0 .5.5h2.25v-9zm3.75 0v9h2.5v-9zm4 0v9H13a.5.5 0 0 0 .5-.5V4a.5.5 0 0 0-.5-.5z"/></svg>"##,
         ),
+        // Cadenas fermé (verrouiller un coffre Cryptomator)
+        "changes-prevent-symbolic" => Some(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M8 1a4 4 0 0 0-4 4v2H3.5A1.5 1.5 0 0 0 2 8.5v5A1.5 1.5 0 0 0 3.5 15h9a1.5 1.5 0 0 0 1.5-1.5v-5A1.5 1.5 0 0 0 12.5 7H12V5a4 4 0 0 0-4-4zm2.5 6V5a2.5 2.5 0 0 0-5 0v2z"/></svg>"##,
+        ),
+        // Cadenas ouvert (coffre Cryptomator déverrouillé)
+        "changes-allow-symbolic" => Some(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 1a4 4 0 0 0-4 4v2H3.5A1.5 1.5 0 0 0 2 8.5v5A1.5 1.5 0 0 0 3.5 15h9a1.5 1.5 0 0 0 1.5-1.5v-5A1.5 1.5 0 0 0 12.5 7H5.5V5a2.5 2.5 0 0 1 4.9-.7.75.75 0 0 0 1.44-.42A4 4 0 0 0 8 1z"/></svg>"##,
+        ),
         _ => None,
     }
 }

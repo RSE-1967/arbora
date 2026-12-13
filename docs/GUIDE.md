@@ -143,12 +143,24 @@ ceux de même date par nom.
 
 Date et Taille commencent par les plus récents et les plus gros. Le tri choisi est
 gardé d'une séance à l'autre ; tant qu'aucun tri n'a été choisi, c'est celui de
-Nautilus qui s'applique ; « Tri de GNOME Fichiers », dans le menu de la vue, y revient
-après un tri choisi dans Arbora. Les noms sont rangés exactement comme dans GNOME
-Fichiers : « photo2 » vient avant « photo10 », les accents, les majuscules et la
-ponctuation ne départagent qu'en dernier (« _Modèles » et « @archives » se rangent avec
-les M et les A), les noms qui commencent par un nombre viennent avant les lettres, et
-« rapport.pdf » vient avant « rapport-2.pdf ». La recherche les ignore aussi : « ecole » trouve « École ».
+Nautilus qui s'applique ; « Tri de GNOME Fichiers » (« Tri par défaut » sous Windows),
+toujours présent dans le menu de la vue et coché quand il est actif, y revient après un
+tri choisi dans Arbora.
+
+Le même menu choisit l'ordre des noms, sous « Ordre des noms » ; le choix est gardé :
+
+- « Comme GNOME Fichiers » (par défaut sous Linux) : « photo2 » vient avant « photo10 »,
+  les accents, les majuscules et la ponctuation ne départagent qu'en dernier
+  (« _Modèles » et « @archives » se rangent avec les M et les A), les noms qui
+  commencent par un nombre viennent avant les lettres, et « rapport.pdf » vient avant
+  « rapport-2.pdf ».
+- « Comme l'Explorateur Windows » (par défaut sous Windows) : les nombres aussi par leur
+  valeur, mais les signes et les espaces viennent avant les chiffres, et les chiffres
+  avant les lettres (« _brouillon » et « 2024 bilan » avant « avril ») ; le tiret et
+  l'apostrophe sont ignorés (« co-op » avec « coop ») ; « rapport (2).pdf » vient avant
+  « rapport.pdf ».
+
+La recherche ignore aussi accents et majuscules : « ecole » trouve « École ».
 
 ### Recherche
 
@@ -566,6 +578,41 @@ Azure dont on saisit l'ID client, le secret et l'ID du tenant dans « Options av
 Réglages : `~/.config/arbora/sharepoint`. Connexions : `~/.config/rclone/rclone.conf`.
 Journaux de montage : `~/.cache/arbora/sharepoint-<connexion>.log`.
 
+### Coffres Cryptomator
+
+Un coffre Cryptomator est un dossier chiffré, par exemple dans kDrive ou SharePoint.
+Arbora l'ouvre directement, sous Linux et sous Windows : un double clic sur le dossier
+du coffre (celui qui contient `vault.cryptomator`) demande le mot de passe, puis affiche
+le contenu déchiffré. Le coffre ouvert apparaît dans la barre latérale avec un cadenas :
+un clic sur le cadenas le verrouille. Fermer Arbora verrouille aussi les coffres ouverts
+dans cette fenêtre : enregistrez vos documents avant. « Voir les fichiers chiffrés »
+montre le dossier tel qu'il est sur le disque, sans le déverrouiller.
+
+Arbora ne chiffre rien lui-même : il passe par Cryptomator CLI, l'outil en ligne de
+commande officiel de Cryptomator. S'il est déjà sur l'ordinateur (dossier ci-dessous ou
+PATH), Arbora l'utilise et ne télécharge rien. Sinon, la première fois qu'on ouvre un
+coffre, Arbora explique ce qui manque et demande l'accord : « Télécharger et installer »
+ou « Non merci ». Avec l'accord, il télécharge la dernière version depuis la page
+officielle de Cryptomator sur GitHub (environ 45 Mo) et la place dans le dossier
+personnel, sans droits d'administrateur :
+
+- Linux : `~/.local/opt/cryptomator-cli`. Il faut FUSE (paquet `fuse3`, déjà présent sur
+  Fedora, Bluefin et Ubuntu).
+- Windows : `%LOCALAPPDATA%\Programs\cryptomator-cli`. Arbora installe aussi WinFsp
+  avec winget s'il manque ; Windows demande alors l'autorisation. Sans winget, WinFsp
+  s'installe depuis https://winfsp.dev/rel/.
+
+Pour une nouvelle version de Cryptomator CLI, il suffit de supprimer ce dossier : Arbora
+reproposera l'installation. Une installation faite à la main au même endroit, ou dans le
+PATH, est aussi reconnue.
+
+Le mot de passe est transmis à Cryptomator CLI par son entrée standard : il n'apparaît
+pas dans la liste des processus et n'est jamais enregistré. Le contenu déchiffré est
+monté dans `~/.local/share/arbora/coffres/<nom du coffre>` sous Linux, et dans
+`%LOCALAPPDATA%\arbora\coffres\<nom du coffre>` sous Windows. Seuls les coffres au format
+actuel (Cryptomator 1.6 et suivants) s'ouvrent ; un coffre plus ancien doit être ouvert
+une fois avec l'application Cryptomator, qui le met à jour.
+
 ## Raccourcis
 
 | Touche | Action |
@@ -762,6 +809,8 @@ FICHIERS_DEBUG=1 ./Arbora-x86_64.AppImage
   éléments déjà vus par Arbora.
 - « Ouvrir dans une nouvelle fenêtre » lance une deuxième instance d'Arbora : les
   deux fenêtres ne partagent ni le presse-papiers interne ni l'historique d'annulation.
+- Coffres Cryptomator : pas sous macOS. Sous Windows, une deuxième fenêtre d'Arbora ne
+  voit pas les coffres ouverts par la première.
 - La mise à jour automatique voit les fichiers ajoutés, retirés ou renommés, mais pas
   un fichier dont seul le contenu change (taille et date sont mises à jour à la
   prochaine ouverture du dossier ou avec F5).

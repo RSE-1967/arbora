@@ -48,6 +48,9 @@ pub struct Settings {
     pub archive_open: String,
     /// Critères de tri choisis (« type+,date-,nom+ ») ; vide : tri par défaut du système
     pub sort: String,
+    /// Ordre des noms : « gnome » (GNOME Fichiers) ou « windows » (Explorateur) ;
+    /// vide : celui du système
+    pub name_order: String,
     /// Vue en colonnes (Finder) par défaut, à la place de la grille ou de la liste
     pub columns_view: bool,
     /// Taille des icônes de la grille en pixels ; 0 = celle de GNOME (Nautilus)
@@ -87,6 +90,7 @@ impl Default for Settings {
             confirm_trash: false,
             archive_open: "demander".into(),
             sort: String::new(),
+            name_order: String::new(),
             columns_view: false,
             grid_icon: 0,
             sort_bar: false,
@@ -123,6 +127,15 @@ fn b(v: bool) -> &'static str {
 }
 
 impl Settings {
+    /// Ordre des noms de l'Explorateur de Windows ? Par défaut, celui du système.
+    pub fn windows_names(&self) -> bool {
+        match self.name_order.as_str() {
+            "windows" => true,
+            "gnome" => false,
+            _ => cfg!(windows),
+        }
+    }
+
     pub fn parse(text: &str) -> Settings {
         let mut s = Settings::default();
         for line in text.lines() {
@@ -159,6 +172,7 @@ impl Settings {
                 "mise_a_jour_auto" => flag(&mut s.auto_refresh),
                 "confirmer_corbeille" => flag(&mut s.confirm_trash),
                 "tri" => s.sort = v.to_string(),
+                "ordre_noms" => s.name_order = v.to_string(),
                 "vue_colonnes" => flag(&mut s.columns_view),
                 "taille_icones_grille" => s.grid_icon = v.parse().unwrap_or(0).min(512),
                 "barre_tri" => flag(&mut s.sort_bar),
@@ -200,6 +214,7 @@ impl Settings {
         };
         let last = self.last_folder.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
         let tabs = self.tabs.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\t");
+        let name_order = &self.name_order;
         let roots = self.search_roots.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\t");
         format!(
             "# Préférences d'Arbora (modifiables aussi dans Préférences, Ctrl+,)\n\
@@ -216,6 +231,7 @@ impl Settings {
              confirmer_corbeille = {}\n\
              archives = {}\n\
              tri = {}\n\
+             ordre_noms = {name_order}\n\
              vue_colonnes = {}\n\
              taille_icones_grille = {}\n\
              barre_tri = {}\n\

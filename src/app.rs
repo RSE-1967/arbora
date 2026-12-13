@@ -31,11 +31,14 @@ use crate::settings::{self, Settings};
 use crate::dialog;
 use crate::sorting::{SortBy, SortChain};
 use crate::archive;
-use crate::{apps, favorites, network, ops, search, sharepoint, tags};
+use crate::{apps, cryptomator, favorites, network, ops, search, sharepoint, tags};
 
 // Disques SharePoint : fenêtres et suivi des montages (src/app/sharepoint_ui.rs)
 mod sharepoint_ui;
 use sharepoint_ui::{SpDialog, SpDone};
+// Coffres Cryptomator : mot de passe et verrouillage (src/app/cryptomator_ui.rs)
+mod cryptomator_ui;
+use cryptomator_ui::{CmDialog, CmDone};
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -344,6 +347,8 @@ enum Action {
     SortRemove(usize),
     /// Revenir au tri de GNOME Fichiers
     SortReset,
+    /// Ordre des noms : Explorateur de Windows (true) ou GNOME Fichiers (false)
+    NameOrder(bool),
     StartRename(PathBuf),
     Trash(PathBuf),
     NewFile(NewKind),
@@ -442,6 +447,8 @@ enum Action {
     SpUnmount(String),
     SpDelete(String),
     SpAuto(String),
+    /// Verrouiller le coffre Cryptomator monté dans ce dossier
+    CmLock(PathBuf),
 }
 
 /// Réglages communs avec Nautilus, tels qu'affichés dans la fenêtre Préférences
@@ -733,6 +740,15 @@ pub struct FileManager {
     sp_delete: Option<String>,
     /// Démontage refusé : nom, message, suppression demandée
     sp_force: Option<(String, String, bool)>,
+    /// Coffres Cryptomator : fenêtre du mot de passe, verrouillages en cours
+    cm_dialog: Option<CmDialog>,
+    cm_tx: mpsc::Sender<CmDone>,
+    cm_rx: Receiver<CmDone>,
+    cm_busy: HashSet<PathBuf>,
+    /// Verrouillage refusé : dossier de montage, nom du coffre, message
+    cm_force: Option<(PathBuf, String, String)>,
+    /// Coffre ouvert tel quel (« Voir les fichiers chiffrés »), sans redemander
+    cm_raw: Option<PathBuf>,
     /// Largeur des boutons à droite de la barre d'outils (mesurée à chaque image)
     toolbar_right_w: f32,
     /// Vue en colonnes : dossier de la première colonne
@@ -854,6 +870,9 @@ impl FileManager {
         let (count_tx, count_rx) = mpsc::channel();
         let (col_tx, col_rx) = mpsc::channel();
         let (sp_tx, sp_rx) = mpsc::channel();
+        let (cm_tx, cm_rx) = mpsc::channel();
+        // Coffres ouverts par une autre fenêtre ou restés ouverts après un arrêt brutal
+        cryptomator::rescan();
         let mut icons = Icons::new(glyphs);
         icons.load_theme(default_icon_theme(desktop), ctx);
         // Index des étiquettes, chargé avant la lecture du premier dossier
@@ -979,6 +998,12 @@ impl FileManager {
             sp_busy: HashSet::new(),
             sp_delete: None,
             sp_force: None,
+            cm_dialog: None,
+            cm_tx,
+            cm_rx,
+            cm_busy: HashSet::new(),
+            cm_force: None,
+            cm_raw: None,
             toolbar_right_w: 0.0,
             col_root: PathBuf::new(),
             col_cache: std::collections::HashMap::new(),
@@ -1004,6 +1029,8 @@ impl FileManager {
             trash_confirmed: false,
             debug: std::env::var_os("FICHIERS_DEBUG").is_some(),
         };
+        // Ordre des noms (GNOME Fichiers ou Explorateur de Windows), avant le premier tri
+        crate::natural::set_windows_order(s.settings.windows_names());
         s.show_preview = s.settings.show_preview;
         if let Some(c) = SortChain::parse(&s.settings.sort) {
             s.sort = c;
@@ -2690,6 +2717,7 @@ impl FileManager {
     fn compress_ui(&mut self, ctx: &egui::Context) {
         self.poll_tasks();
         self.sp_poll();
+        self.cm_poll();
         // Double clic sur une archive : extraire ou ouvrir ?
         if let Some(p) = self.archive_ask.clone() {
             let heading = tf!("Extraire « {} » ?", short_middle(&name_of(&p), 36));
@@ -2877,6 +2905,11 @@ impl FileManager {
         // Disque SharePoint pas encore monté : on le monte, puis on l'ouvre
         if let Some(d) = self.sp_target(&path) {
             self.sp_mount(d, true);
+            return;
+        }
+        // Coffre Cryptomator : mot de passe d'abord, puis le contenu déchiffré
+        if self.cm_target(&path) {
+            self.cm_open(path);
             return;
         }
         if !path.is_dir() && !matches_virtual(&path) {
@@ -3654,6 +3687,15 @@ impl FileManager {
                     sort_list(v, &self.sort, self.gs.dirs_first);
                 }
             }
+            Action::NameOrder(windows) => {
+                crate::natural::set_windows_order(windows);
+                self.settings.name_order = if windows { "windows" } else { "gnome" }.to_string();
+                self.save_settings();
+                self.sort_entries();
+                for v in self.col_cache.values_mut() {
+                    sort_list(v, &self.sort, self.gs.dirs_first);
+                }
+            }
             Action::StartRename(p) => {
                 let name = name_of(&p);
                 self.rename = Some(RenameDialog { path: p, name, focus: true });
@@ -3906,6 +3948,7 @@ impl FileManager {
             }
             Action::SpUnmount(name) => self.sp_unmount(&name, false, false),
             Action::SpDelete(name) => self.sp_delete = Some(name),
+            Action::CmLock(mount) => self.cm_lock(mount, false),
             Action::SpAuto(name) => self.sp_toggle_auto(&name),
             Action::ForgetServer(uri) => {
                 if let Some(i) = self.servers.iter().position(|s| s.uri() == uri) {
@@ -4517,8 +4560,34 @@ impl FileManager {
                         ui.close_menu();
                     }
                 }
-                if !self.settings.sort.is_empty() && ui.button(t!("Tri de GNOME Fichiers")).on_hover_text(t!("Revenir au tri choisi dans GNOME Fichiers")).clicked() {
+                // Critères par défaut du système (coché tant qu'aucun tri n'est choisi ici)
+                let (reset, reset_tip) = if cfg!(windows) {
+                    (t!("Tri par défaut"), t!("Revenir au tri par nom"))
+                } else {
+                    (t!("Tri de GNOME Fichiers"), t!("Revenir au tri choisi dans GNOME Fichiers"))
+                };
+                if ui.selectable_label(self.settings.sort.is_empty(), reset).on_hover_text(reset_tip).clicked() {
                     actions.push(Action::SortReset);
+                    ui.close_menu();
+                }
+                // Ordre des noms : GNOME Fichiers ou Explorateur de Windows
+                ui.separator();
+                ui.label(RichText::new(t!("Ordre des noms")).weak());
+                let win = crate::natural::windows_order();
+                if ui
+                    .selectable_label(!win, t!("Comme GNOME Fichiers"))
+                    .on_hover_text(t!("« rapport.pdf » avant « rapport (2).pdf » ; la ponctuation est ignorée"))
+                    .clicked()
+                {
+                    actions.push(Action::NameOrder(false));
+                    ui.close_menu();
+                }
+                if ui
+                    .selectable_label(win, t!("Comme l'Explorateur Windows"))
+                    .on_hover_text(t!("Signes, puis chiffres, puis lettres : « _brouillon » et « 2024 » avant « avril »"))
+                    .clicked()
+                {
+                    actions.push(Action::NameOrder(true));
                     ui.close_menu();
                 }
                 if self.view != ViewMode::List {
@@ -4739,7 +4808,9 @@ impl FileManager {
             let sp: Vec<(String, PathBuf)> = self.sp_drives.iter().map(|d| (d.name.clone(), d.mount_point.clone())).collect();
             let ctx = self.ctx.clone();
             std::thread::spawn(move || {
-                let _ = tx.send(side_items(recent, net, sp));
+                // Coffres ouverts, y compris par une autre fenêtre d'Arbora
+                cryptomator::rescan();
+                let _ = tx.send(side_items(recent, net, sp, cryptomator::unlocked()));
                 ctx.request_repaint();
             });
             self.side_rx = Some(rx);
@@ -4804,8 +4875,23 @@ impl FileManager {
                         target = Some(item.path.clone());
                     }
                 }
+                // Coffre ouvert : cadenas à droite pour le verrouiller (dessiné après
+                // l'élément, il reçoit le clic en premier)
+                let mut lock_clicked = false;
+                if item.vault {
+                    let lr = Rect::from_center_size(pos2(rect.right() - 18.0, rect.center().y), vec2(24.0, 24.0));
+                    let lresp = ui.interact(lr, ui.id().with(("cm_verrou", &item.path)), Sense::click());
+                    if lresp.hovered() {
+                        ui.painter().rect_filled(lr, pal.radius, ui.visuals().widgets.active.weak_bg_fill);
+                    }
+                    icons.paint_symbolic(ui, Rect::from_center_size(lr.center(), vec2(16.0, 16.0)), "changes-prevent-symbolic", "🔒", color);
+                    lock_clicked = lresp.on_hover_text(t!("Verrouiller le coffre")).clicked();
+                    if lock_clicked {
+                        actions.push(Action::CmLock(item.path.clone()));
+                    }
+                }
                 let resp = resp.on_hover_text(item.path.display().to_string());
-                if resp.clicked() {
+                if resp.clicked() && !lock_clicked {
                     actions.push(Action::Navigate(item.path.clone()));
                 }
                 if resp.middle_clicked() {
@@ -6071,6 +6157,8 @@ impl FileManager {
 impl Drop for FileManager {
     fn drop(&mut self) {
         theme::stop_watchers();
+        // Aucun coffre ne reste ouvert après Arbora
+        cryptomator::lock_all();
         // Dernier dossier ouvert, pour la préférence « Au démarrage : dernier dossier »
         if !self.is_virtual() && self.current.is_dir() {
             self.settings.last_folder = Some(self.current.clone());
@@ -6307,6 +6395,7 @@ impl eframe::App for FileManager {
         self.cred_ui(ctx);
         self.connect_ui(ctx);
         self.sharepoint_ui(ctx);
+        self.cryptomator_ui(ctx);
         self.open_with_ui(ctx);
         self.props_ui(ctx);
         self.compress_ui(ctx);
@@ -8225,6 +8314,8 @@ pub struct SideItem {
     group: u8,
     /// Disque SharePoint (label = nom du disque)
     sharepoint: bool,
+    /// Coffre Cryptomator ouvert (path = dossier déchiffré)
+    vault: bool,
 }
 
 fn recent_path() -> PathBuf {
@@ -8650,6 +8741,13 @@ fn side_menu(ui: &mut egui::Ui, item: &SideItem, actions: &mut Vec<Action>) {
         // Récents, Favoris, Réseau : pas de propriétés
         return;
     }
+    if item.vault {
+        msep(ui);
+        if mitem(ui, t!("Verrouiller le coffre"), "", true) {
+            actions.push(Action::CmLock(p.clone()));
+        }
+        return;
+    }
     if item.sharepoint {
         msep(ui);
         if sharepoint::is_mounted(p) {
@@ -8737,12 +8835,12 @@ fn edit_bookmarks(path: &Path, label: Option<&str>) -> std::io::Result<()> {
     fs::write(file, gnome::edit_bookmark(&text, path, label))
 }
 
-fn side_items(with_recent: bool, with_network: bool, sp: Vec<(String, PathBuf)>) -> Vec<SideItem> {
+fn side_items(with_recent: bool, with_network: bool, sp: Vec<(String, PathBuf)>, vaults: Vec<(String, PathBuf)>) -> Vec<SideItem> {
     let mut v: Vec<SideItem> = Vec::new();
     let mut push = |icon: String, fallback: &'static str, label: &str, p: Option<PathBuf>, group: u8| {
         if let Some(p) = p {
             if (p.is_dir() || matches_virtual(&p)) && !v.iter().any(|i| i.path == p && i.group == group) {
-                v.push(SideItem { icon, fallback, label: label.to_string(), path: p, group, sharepoint: false });
+                v.push(SideItem { icon, fallback, label: label.to_string(), path: p, group, sharepoint: false, vault: false });
             }
         }
     };
@@ -8772,7 +8870,11 @@ fn side_items(with_recent: bool, with_network: bool, sp: Vec<(String, PathBuf)>)
     }
     // Disques SharePoint, montés ou non : un clic monte le disque puis l'ouvre
     for (name, path) in sp {
-        v.push(SideItem { icon: "folder-remote-symbolic".into(), fallback: "☁", label: name, path, group: 2, sharepoint: true });
+        v.push(SideItem { icon: "folder-remote-symbolic".into(), fallback: "☁", label: name, path, group: 2, sharepoint: true, vault: false });
+    }
+    // Coffres Cryptomator ouverts : un clic ouvre le contenu, le cadenas les verrouille
+    for (name, path) in vaults {
+        v.push(SideItem { icon: "changes-allow-symbolic".into(), fallback: "🔓", label: name, path, group: 2, sharepoint: false, vault: true });
     }
     v
 }

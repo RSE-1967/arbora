@@ -16,6 +16,7 @@ mod archive;
 mod builtin_icons;
 mod apps;
 mod create;
+mod cryptomator;
 mod desktop;
 mod dialog;
 mod docthumb;

@@ -1674,7 +1674,9 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    /// Étiquetage récursif : contenu et sous-dossiers, autres étiquettes gardées
+    /// Étiquetage récursif : contenu et sous-dossiers, autres étiquettes gardées.
+    /// Les tests tournent en parallèle sur le même index : chaque test a ses propres
+    /// noms d'étiquettes.
     #[test]
     fn recursif() {
         let dir = std::env::temp_dir().join(format!("arbora-tags-rec-{}", std::process::id()));
@@ -1689,15 +1691,15 @@ mod tests {
         assert_eq!(items.len(), 6); // dossier, a, sous, b, plus, c (pas .cache)
         assert_eq!(items_under(&[dir.clone()], false, 1000, &c), vec![dir.clone()]);
         let b = dir.join("sous/b.txt");
-        write(&b, &v(&["ZzGarde", "ZzVieux"])).unwrap();
-        let r = edit_many(&items, &v(&["ZzRec"]), &v(&["zzvieux"]), &c, &d);
+        write(&b, &v(&["ZzRecGarde", "ZzRecVieux"])).unwrap();
+        let r = edit_many(&items, &v(&["ZzRec"]), &v(&["zzrecvieux"]), &c, &d);
         assert_eq!(r.items.len(), 6);
-        assert_eq!(read(&b), v(&["ZzGarde", "ZzRec"]));
+        assert_eq!(read(&b), v(&["ZzRecGarde", "ZzRec"]));
         assert_eq!(read(&dir.join("sous/plus/c.txt")), v(&["ZzRec"]));
         assert!(read(&dir.join(".cache/x")).is_empty());
         let errs = undo(&TagUndo { items: r.items, before: snapshot() });
         assert!(errs.is_empty());
-        assert_eq!(read(&b), v(&["ZzGarde", "ZzVieux"]));
+        assert_eq!(read(&b), v(&["ZzRecGarde", "ZzRecVieux"]));
         let _ = fs::remove_dir_all(&dir);
     }
 

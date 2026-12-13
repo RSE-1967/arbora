@@ -53,6 +53,7 @@ Windows 11 conventions on Windows. Formerly known as RSE-FS.
 | **Archives** | Extract and compress ZIP, tar.gz, tar.xz, tar.zst and 7z. |
 | **Network** | SMB, SFTP, FTP, WebDAV and NFS servers, passwords kept in the system keyring. |
 | **SharePoint** | Mount a Microsoft 365 SharePoint site as a regular folder, read and write (Linux, with rclone). |
+| **Cryptomator** | Double-click a Cryptomator vault to type its password and browse the decrypted files; click the padlock to lock it again. Linux and Windows; Arbora installs the official Cryptomator CLI by itself. |
 | **Fits your desktop** | Follows GNOME settings live (theme, hidden files, sorting, click policy), shares the trash and bookmarks with Nautilus, can replace it as the default file manager. |
 | **Languages** | English, French, German and Italian, picked from your system. |
 

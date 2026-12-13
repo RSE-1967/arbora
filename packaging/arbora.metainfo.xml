@@ -99,6 +99,12 @@
     <display_length compare="ge">720</display_length>
   </requires>
   <releases>
+    <release version="1.14.0" date="2026-12-13">
+      <description>
+        <p>Cryptomator vaults open in Arbora on Linux and Windows: double-click a vault, type its password and browse the decrypted files. A padlock in the sidebar locks the vault again, and closing Arbora locks it too. Arbora uses the official Cryptomator CLI and offers to download and install it the first time.</p>
+        <p>Names can be sorted like GNOME Files or like Windows Explorer, from the view menu.</p>
+      </description>
+    </release>
     <release version="1.13.0" date="2026-12-09">
       <description>
         <p>Tags now have 16 colours instead of 8. The first eight keep the Finder order, the new ones are pink, turquoise, brown, dark green, dark blue, burgundy, lilac and charcoal. The new colours are only recognised in Arbora. The rules file accepts the new colour names.</p>

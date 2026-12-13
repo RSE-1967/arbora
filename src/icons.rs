@@ -315,6 +315,9 @@ impl Icons {
             "user-trash-symbolic" => "\u{E74D}",
             "drive-harddisk-symbolic" => "\u{EDA2}",
             "folder-symbolic" => "\u{E8B7}",
+            // Coffres Cryptomator : cadenas fermé et ouvert
+            "changes-prevent-symbolic" => "\u{E72E}",
+            "changes-allow-symbolic" => "\u{E785}",
             // Panneau de détails de l'Explorateur
             "sidebar-show-right-symbolic" => "\u{E90D}",
             "tab-new-symbolic" => "\u{E710}",

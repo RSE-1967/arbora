@@ -1,10 +1,34 @@
-//! Tri des noms de fichiers identique à GNOME Fichiers (Nautilus) : voir `compare`.
+//! Tri des noms de fichiers, au choix comme GNOME Fichiers (Nautilus) ou comme
+//! l'Explorateur de Windows : voir `compare_gnome` et `compare_windows`. `compare`
+//! suit le choix fait dans le menu Affichage (`set_windows_order`).
 //!
 //! `sort_key` (minuscules, sans accents) sert à la recherche ; il est calculé une
 //! seule fois par fichier, à la lecture du dossier. `compare` travaille sur les noms
 //! d'origine, sans allocation dans le cas courant.
 
 use std::cmp::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
+
+/// Ordre des noms de l'Explorateur de Windows (sinon celui de GNOME Fichiers)
+static WINDOWS_ORDER: AtomicBool = AtomicBool::new(cfg!(windows));
+
+/// Choisit l'ordre des noms pour toute l'application
+pub fn set_windows_order(on: bool) {
+    WINDOWS_ORDER.store(on, AtomicOrdering::Relaxed);
+}
+
+pub fn windows_order() -> bool {
+    WINDOWS_ORDER.load(AtomicOrdering::Relaxed)
+}
+
+/// Compare deux noms selon l'ordre choisi (GNOME Fichiers ou Explorateur de Windows)
+pub fn compare(a: &str, b: &str) -> Ordering {
+    if windows_order() {
+        compare_windows(a, b)
+    } else {
+        compare_gnome(a, b)
+    }
+}
 
 /// Clé de tri et de recherche : minuscules, sans accents.
 pub fn sort_key(name: &str) -> String {
@@ -201,7 +225,7 @@ mod pile {
 /// « photo10 »), le point vient avant tout (« rapport.pdf » avant « rapport-2.pdf »),
 /// et le texte suit la locale : majuscules, accents et ponctuation ne départagent
 /// qu'en dernier.
-pub fn compare(a: &str, b: &str) -> Ordering {
+pub fn compare_gnome(a: &str, b: &str) -> Ordering {
     let (mut sa, mut sb) = (Segs(a), Segs(b));
     loop {
         match (sa.next(), sb.next()) {
@@ -222,13 +246,103 @@ pub fn compare(a: &str, b: &str) -> Ordering {
     }
 }
 
+/// Classe d'un caractère dans l'ordre de Windows : signes, puis chiffres, puis lettres
+fn win_class(c: char) -> u8 {
+    if c.is_ascii_digit() {
+        1
+    } else if c.is_alphanumeric() {
+        2
+    } else {
+        0
+    }
+}
+
+/// Ordre des signes dans l'Explorateur de Windows (table de tri par défaut) ; les
+/// autres signes viennent ensuite, par code
+fn win_symbol(c: char) -> u32 {
+    const ORDER: &str = " !\"#$%&()*,./:;?@[\\]^_`{|}~+<=>";
+    match ORDER.find(c) {
+        Some(i) => i as u32,
+        None => 1000 + c as u32,
+    }
+}
+
+/// Compare deux noms comme l'Explorateur de Windows (StrCmpLogicalW) : les nombres
+/// par leur valeur (« photo2 » avant « photo10 ») ; signes et espaces avant les
+/// chiffres, chiffres avant les lettres (« _brouillon » et « 2024 » avant « avril ») ;
+/// tiret et apostrophe ignorés (« co-op » avec « coop ») ; majuscules et accents ne
+/// départagent qu'en dernier.
+pub fn compare_windows(a: &str, b: &str) -> Ordering {
+    let skip = |c: &char| *c != '-' && *c != '\'';
+    let (mut ia, mut ib) = (a.chars().filter(skip).peekable(), b.chars().filter(skip).peekable());
+    loop {
+        let (ca, cb) = match (ia.peek().copied(), ib.peek().copied()) {
+            (None, None) => break,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(x), Some(y)) => (x, y),
+        };
+        // Deux nombres : comparés par leur valeur
+        if ca.is_ascii_digit() && cb.is_ascii_digit() {
+            let mut na = String::new();
+            while let Some(c) = ia.peek().copied().filter(char::is_ascii_digit) {
+                na.push(c);
+                ia.next();
+            }
+            let mut nb = String::new();
+            while let Some(c) = ib.peek().copied().filter(char::is_ascii_digit) {
+                nb.push(c);
+                ib.next();
+            }
+            let (ta, tb) = (trim_zeros(na.as_bytes()), trim_zeros(nb.as_bytes()));
+            let o = ta.len().cmp(&tb.len()).then_with(|| ta.cmp(tb));
+            if o != Ordering::Equal {
+                return o;
+            }
+            continue;
+        }
+        let o = win_class(ca).cmp(&win_class(cb)).then_with(|| match win_class(ca) {
+            0 => win_symbol(ca).cmp(&win_symbol(cb)),
+            _ => {
+                let (fa, na) = fold(ca);
+                let (fb, nb) = fold(cb);
+                fa[..na].cmp(&fb[..nb])
+            }
+        });
+        if o != Ordering::Equal {
+            return o;
+        }
+        ia.next();
+        ib.next();
+    }
+    // Égalité : zéros en tête, puis accents, puis casse (minuscule d'abord), puis le
+    // nom exact (tirets compris)
+    let digits = |s: &str| s.chars().filter(char::is_ascii_digit).count();
+    digits(a)
+        .cmp(&digits(b))
+        .then_with(|| {
+            let acc = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect::<SmallKey>();
+            acc(a).cmp(&acc(b))
+        })
+        .then_with(|| {
+            let case = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).map(|c| c.is_uppercase()).collect::<Vec<bool>>();
+            case(a).cmp(&case(b))
+        })
+        // Sans tiret ni apostrophe d'abord (« coop » avant « co-op »)
+        .then_with(|| {
+            let ignored = |s: &str| s.chars().filter(|c| *c == '-' || *c == '\'').count();
+            ignored(a).cmp(&ignored(b))
+        })
+        .then_with(|| a.cmp(b))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn sorted(v: &[&str]) -> Vec<String> {
         let mut v: Vec<String> = v.iter().map(|s| s.to_string()).collect();
-        v.sort_by(|a, b| compare(a, b));
+        v.sort_by(|a, b| compare_gnome(a, b));
         v
     }
 
@@ -236,10 +350,10 @@ mod tests {
     fn nombres() {
         assert_eq!(sorted(&["photo10.jpg", "photo2.jpg", "photo1.jpg"]), ["photo1.jpg", "photo2.jpg", "photo10.jpg"]);
         assert_eq!(sorted(&["v1.10", "v1.9", "v1.2"]), ["v1.2", "v1.9", "v1.10"]);
-        assert_eq!(compare("7", "007"), Ordering::Less);
-        assert_eq!(compare("a0", "a00"), Ordering::Less);
-        assert_eq!(compare("a", "a1"), Ordering::Less);
-        assert_eq!(compare("abc", "abc"), Ordering::Equal);
+        assert_eq!(compare_gnome("7", "007"), Ordering::Less);
+        assert_eq!(compare_gnome("a0", "a00"), Ordering::Less);
+        assert_eq!(compare_gnome("a", "a1"), Ordering::Less);
+        assert_eq!(compare_gnome("abc", "abc"), Ordering::Equal);
     }
 
     #[test]
@@ -263,6 +377,34 @@ mod tests {
         assert_eq!(sorted(&["a.txt", "a1", "ab"]), ["a.txt", "a1", "ab"]);
         assert_eq!(sorted(&["Œuvre", "oeuvre", "odeur"]), ["odeur", "oeuvre", "Œuvre"]);
         let long = "x".repeat(80);
-        assert_eq!(compare(&format!("{long}a"), &format!("{long}b")), Ordering::Less);
+        assert_eq!(compare_gnome(&format!("{long}a"), &format!("{long}b")), Ordering::Less);
+    }
+
+    fn sorted_win(v: &[&str]) -> Vec<String> {
+        let mut v: Vec<String> = v.iter().map(|s| s.to_string()).collect();
+        v.sort_by(|a, b| compare_windows(a, b));
+        v
+    }
+
+    #[test]
+    fn comme_windows() {
+        assert_eq!(sorted_win(&["photo10.jpg", "photo2.jpg", "Photo1.jpg"]), ["Photo1.jpg", "photo2.jpg", "photo10.jpg"]);
+        // Signes, puis chiffres, puis lettres
+        assert_eq!(sorted_win(&["avril", "2024 bilan", "_brouillon", "Été"]), ["_brouillon", "2024 bilan", "avril", "Été"]);
+        // Tiret ignoré, accents et majuscules en dernier
+        assert_eq!(sorted_win(&["coop", "co-op"]), ["coop", "co-op"]);
+        assert_eq!(sorted_win(&["école", "Ecole", "ecole"]), ["ecole", "Ecole", "école"]);
+        // Comme l'Explorateur : « (2) » avant le point de l'extension
+        assert_eq!(sorted_win(&["rapport.pdf", "rapport (2).pdf"]), ["rapport (2).pdf", "rapport.pdf"]);
+        assert_eq!(compare_windows("7", "007"), Ordering::Less);
+        assert_eq!(compare_windows("a", "a1"), Ordering::Less);
+        assert_eq!(compare_windows("abc", "abc"), Ordering::Equal);
+    }
+
+    #[test]
+    fn choix_de_l_ordre() {
+        // GNOME met « rapport.pdf » avant « rapport (2).pdf », Windows l'inverse
+        assert_eq!(compare_gnome("rapport.pdf", "rapport (2).pdf"), Ordering::Less);
+        assert_eq!(compare_windows("rapport.pdf", "rapport (2).pdf"), Ordering::Greater);
     }
 }

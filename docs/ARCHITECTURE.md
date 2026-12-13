@@ -140,6 +140,8 @@ bouton Annuler lève un drapeau atomique que la copie vérifie à chaque mégaoc
 | `network.rs` | partages réseau avec `gio` | oui |
 | `sharepoint.rs` | disques SharePoint : réglages, rclone (connexion, montage FUSE) | oui |
 | `app/sharepoint_ui.rs` | fenêtre d'ajout, menus et suivi des montages SharePoint | |
+| `cryptomator.rs` | coffres Cryptomator : Cryptomator CLI (installation, déverrouillage, montage FUSE ou WinFsp, verrouillage) | oui |
+| `app/cryptomator_ui.rs` | fenêtre du mot de passe et suivi des verrouillages | |
 | `fm1.rs` | service D-Bus « Afficher dans le dossier » (Linux) | |
 | `watch.rs` | mise à jour automatique du dossier affiché | oui |
 | `settings.rs` | préférences : lecture et écriture du fichier | oui |
@@ -160,7 +162,7 @@ Les modules marqués « oui » ne dépendent pas de l'interface : leurs tests to
 | resvg | rendu des icônes SVG à la bonne taille (net en HiDPI) |
 | hayro | rendu des PDF en pur Rust |
 | zip | lecture et écriture des documents Office et des archives |
-| serde_json | réponses de rclone pendant la connexion SharePoint |
+| serde_json | réponses de rclone (SharePoint) et de GitHub (installation de Cryptomator CLI) |
 | dirs | dossiers personnels (Documents, Téléchargements…) |
 | chrono | dates locales |
 | zbus (Linux) | D-Bus en pur Rust : thème du portail, FileManager1 |
@@ -344,6 +346,47 @@ de session est un raccourci `~/.config/autostart/arbora-sharepoint.desktop` qui 
 `arbora --mount-sharepoint`, tenu à jour à chaque enregistrement. Linux seulement
 (`sharepoint::supported`).
 
+### Coffres Cryptomator
+
+Arbora ne contient aucun code de chiffrement : `cryptomator::unlock` lance
+`cryptomator-cli unlock --password:stdin --mounter=<montage> --mountPoint=<dossier> <coffre>`,
+écrit le mot de passe sur l'entrée standard puis la ferme, et efface le mot de passe de
+la mémoire (`wipe`, écriture volatile). Le montage est choisi dans la sortie de
+`cryptomator-cli list-mounters` (une fois par programme) : FUSE sous Linux, WinFsp en
+disque local puis en disque réseau sous Windows, jamais WebDAV. Le coffre est prêt quand
+la sortie contient « Unlocked and mounted » ou que le dossier est monté (`/proc/mounts`
+sous Linux ; sous Windows le dossier, retiré avant, n'existe que monté, car WinFsp veut
+un dossier qui n'existe pas). Les deux sorties du processus sont lues jusqu'au bout par
+deux fils, même après le montage : un tuyau plein bloquerait Cryptomator CLI.
+
+`navigate` reconnaît un coffre (`vault.cryptomator` présent, un seul appel système) et
+ouvre la fenêtre du mot de passe (`cm_target`, `cm_open`). Le déverrouillage tourne dans
+un fil ; la fenêtre attend son résultat. Verrouiller (`cryptomator::lock`) revient à
+faire Ctrl+C dans le terminal de Cryptomator CLI, qui démonte puis se termine. Linux :
+`fusermount3 -u` d'abord (refusé proprement si un fichier est ouvert, avec la même
+fenêtre « forcer » que SharePoint), puis SIGINT. Windows : le programme tourne sans
+fenêtre (`CREATE_NO_WINDOW`) ; Arbora s'attache un instant à sa console
+(`AttachConsole`, `GenerateConsoleCtrlEvent`, `FreeConsole`, module `win`). S'il tourne
+encore après 10 s, des fichiers sont ouverts : Arbora propose de forcer (arrêt immédiat).
+
+Installation (`cryptomator::install`, dans un fil) : `curl` (présent sous Linux et dans
+Windows 10 et 11) lit la dernière version sur l'API de GitHub, télécharge l'archive de
+ce système (`-linux-x64.zip`, `-linux-aarch64.zip`, `-win-x64.zip`) à côté du dossier
+final, vérifie sa taille, la décompresse avec la crate `zip` dans un dossier temporaire
+puis remplace l'ancien dossier. Seules les adresses du dépôt officiel sont acceptées.
+Sous Linux, les droits d'exécution du lanceur et de Java sont rétablis au besoin. Sous
+Windows, WinFsp manquant est installé par `winget install --id WinFsp.WinFsp`.
+
+Sous Linux, chaque fenêtre d'Arbora est un processus et la liste des coffres ouverts
+est propre à un processus. `cryptomator::rescan` lit `/proc/*/cmdline` et retrouve les
+processus `cryptomator-cli unlock` dont le montage est sous `~/.local/share/arbora/coffres` :
+coffres ouverts par une autre fenêtre ou restés ouverts après un arrêt brutal. Il tourne
+au démarrage, dans le fil de la barre latérale et avant de demander un mot de passe. À la
+fermeture (`Drop`), `lock_all` verrouille les coffres de la fenêtre et ceux dont le
+processus parent n'est plus un Arbora (`/proc/<pid>/stat`), pas ceux d'une autre fenêtre
+encore ouverte. Pas de `rescan` sous Windows. Pas de coffres sous macOS
+(`cryptomator::supported`).
+
 ### Étiquetage d'une sélection, récursif ou non
 
 « Appliquer » dans le dialogue des étiquettes calcule deux listes : à ajouter (cases
@@ -364,7 +407,12 @@ grille complète.
 
 ### Ordre des noms
 
-`natural::compare` reproduit `g_utf8_collate_key_for_filename` de GLib, utilisé par
+`natural::compare` suit le choix du menu de la vue (`set_windows_order`, un booléen
+atomique lu à chaque comparaison, réglage `ordre_noms`, par défaut celui du système) et
+appelle `compare_gnome` ou `compare_windows`. `compare_windows` imite StrCmpLogicalW de
+l'Explorateur : nombres par valeur, puis classes signes < chiffres < lettres (ordre des
+signes de la table de Windows), tiret et apostrophe ignorés, puis zéros en tête, accents
+et casse en cas d'égalité, sans allocation hors des nombres. `compare_gnome` reproduit `g_utf8_collate_key_for_filename` de GLib, utilisé par
 Nautilus : le nom est coupé en morceaux (point, nombre, texte), comparés dans l'ordre ;
 un point passe avant un nombre, un nombre avant du texte ; les nombres par valeur ; le
 texte par niveaux comme la collation de glibc : lettres seules sans accents ni casse
@@ -617,7 +665,7 @@ et le .exe (compilateur MSVC, bibliothèques C intégrées), puis crée la versi
 
 Les tests couvrent ce qui se vérifie sans écran : traductions complètes, tri naturel, copies et déplacements
 (dossier temporaire, interruption, noms en double), analyse Word et Excel, cache des
-miniatures, réglages GNOME, fichiers .desktop et associations, favoris, réseau.
+miniatures, coffres Cryptomator (ligne de commande des processus, messages, choix du montage, dernière version), réglages GNOME, fichiers .desktop et associations, favoris, réseau.
 
 L'interface se vérifie à la main. Liste de contrôle après une modification de `app.rs` :
 
