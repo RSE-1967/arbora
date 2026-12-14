@@ -99,10 +99,16 @@
     <display_length compare="ge">720</display_length>
   </requires>
   <releases>
+    <release version="1.15.0" date="2026-12-14">
+      <description>
+        <p>Cryptomator vaults also open on Windows, with WinFsp. If Cryptomator CLI is missing, Arbora explains what it is and offers to download and install it, only with the user's consent.</p>
+        <p>Names can be sorted like GNOME Files or like Windows Explorer, from the view menu.</p>
+        <p>On Windows, files can be dragged out of Arbora to other applications, for example SharePoint in the browser, Outlook or Teams.</p>
+      </description>
+    </release>
     <release version="1.14.0" date="2026-12-13">
       <description>
-        <p>Cryptomator vaults open in Arbora on Linux and Windows: double-click a vault, type its password and browse the decrypted files. A padlock in the sidebar locks the vault again, and closing Arbora locks it too. Arbora uses the official Cryptomator CLI and offers to download and install it the first time.</p>
-        <p>Names can be sorted like GNOME Files or like Windows Explorer, from the view menu.</p>
+        <p>Cryptomator vaults open in Arbora on Linux: double-click a vault, type its password and browse the decrypted files. A padlock in the sidebar locks the vault again, and closing Arbora locks it too. Arbora uses the official Cryptomator CLI.</p>
       </description>
     </release>
     <release version="1.13.0" date="2026-12-09">

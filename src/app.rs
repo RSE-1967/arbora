@@ -747,8 +747,6 @@ pub struct FileManager {
     cm_busy: HashSet<PathBuf>,
     /// Verrouillage refusé : dossier de montage, nom du coffre, message
     cm_force: Option<(PathBuf, String, String)>,
-    /// Coffre ouvert tel quel (« Voir les fichiers chiffrés »), sans redemander
-    cm_raw: Option<PathBuf>,
     /// Largeur des boutons à droite de la barre d'outils (mesurée à chaque image)
     toolbar_right_w: f32,
     /// Vue en colonnes : dossier de la première colonne
@@ -772,6 +770,8 @@ pub struct FileManager {
     pick: Option<PickDialog>,
     /// Glisser-déposer interne en cours (éléments déplacés)
     dragging: Option<Vec<PathBuf>>,
+    /// Glisser-déposer sorti de la fenêtre : à confier au système (Windows)
+    drag_out: Option<Vec<PathBuf>>,
     /// Dossier survolé pendant un glisser-déposer
     drop_target: Option<PathBuf>,
     /// Début du rectangle de sélection (coordonnées écran) et sélection avant le lasso
@@ -1003,7 +1003,6 @@ impl FileManager {
             cm_rx,
             cm_busy: HashSet::new(),
             cm_force: None,
-            cm_raw: None,
             toolbar_right_w: 0.0,
             col_root: PathBuf::new(),
             col_cache: std::collections::HashMap::new(),
@@ -1018,6 +1017,7 @@ impl FileManager {
             next_tab_id: 0,
             pick: None,
             dragging: None,
+            drag_out: None,
             drop_target: None,
             lasso: None,
             title: String::new(),
@@ -6225,7 +6225,7 @@ impl eframe::App for FileManager {
         }
     }
 
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         let frame_start = Instant::now();
         // Réglages du système reçus du fil de surveillance
         let mut changed = false;
@@ -6365,6 +6365,17 @@ impl eframe::App for FileManager {
         self.check_pdf_size(ctx);
         self.jobs_panel(ctx, central, &mut actions);
         self.drag_and_drop(ctx, &mut actions);
+        // Fichiers glissés hors de la fenêtre (Windows) : le système prend le relais
+        // jusqu'au dépôt dans l'autre application (navigateur, Outlook, Explorateur…)
+        if let Some(files) = self.drag_out.take() {
+            let n = files.len();
+            if crate::dragout::start(frame, &files) {
+                self.info(if n == 1 { t!("1 élément copié vers l'autre application").to_string() } else { tf!("{} éléments copiés vers l'autre application", n) });
+            }
+            // Windows a gardé la souris pendant le glisser : egui n'a pas vu le bouton
+            // relâché, on repart d'un pointeur au repos
+            ctx.input_mut(|i| i.pointer = Default::default());
+        }
 
         if let Some(slot) = bg_slot {
             // Fenêtre aux coins arrondis avec un fin contour, comme les fenêtres GTK
@@ -7373,7 +7384,14 @@ impl FileManager {
     fn drag_and_drop(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
         let (released, pos, copy) = ctx.input(|i| (i.pointer.any_released(), i.pointer.hover_pos(), i.modifiers.command));
         if let Some(d) = self.dragging.clone() {
-            if released || !ctx.input(|i| i.pointer.any_down()) {
+            // Windows : le pointeur sort de la fenêtre, bouton toujours enfoncé. Le
+            // glisser-déposer passe au système pour atteindre les autres applications.
+            let outside = pos.map_or(true, |p| !ctx.screen_rect().shrink(2.0).contains(p));
+            if crate::dragout::supported() && !released && outside && ctx.input(|i| i.pointer.any_down()) {
+                self.dragging = None;
+                self.drop_target = None;
+                self.drag_out = Some(d);
+            } else if released || !ctx.input(|i| i.pointer.any_down()) {
                 if let Some(name) = self.drop_target.as_deref().and_then(tags::tag_of_path) {
                     // Déposé sur une étiquette : on étiquette, rien ne bouge
                     self.drop_target = None;

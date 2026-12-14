@@ -38,7 +38,7 @@ impl CmDialog {
 impl FileManager {
     /// Ce dossier est-il un coffre à déverrouiller avant de l'ouvrir ?
     pub(super) fn cm_target(&self, p: &Path) -> bool {
-        self.cm_raw.as_deref() != Some(p) && cryptomator::is_vault(p)
+        cryptomator::is_vault(p)
     }
 
     /// Ouvre un coffre : déjà ouvert, on y va ; sinon on demande le mot de passe
@@ -173,7 +173,6 @@ impl FileManager {
         // Rien n'est téléchargé sans l'accord explicite de l'utilisateur
         let form_buttons = [
             (if d.ready { t!("Annuler") } else { t!("Non merci") }, dialog::Look::Normal),
-            (t!("Voir les fichiers chiffrés"), dialog::Look::Normal),
             (if d.ready { t!("Déverrouiller") } else { t!("Télécharger et installer") }, dialog::Look::Suggested),
         ];
         let wait_buttons = [(t!("Annuler"), dialog::Look::Normal)];
@@ -198,7 +197,7 @@ impl FileManager {
                 body,
                 buttons,
                 cancel: 0,
-                default: if working { None } else { Some(2) },
+                default: if working { None } else { Some(1) },
             },
             |ui| {
                 if let Some((_, _, last)) = &d.install {
@@ -253,12 +252,7 @@ impl FileManager {
             // le coffre apparaît alors dans la barre latérale, prêt à être verrouillé.
             // Une installation en cours se termine aussi.
             Some(0) => cryptomator::wipe(d.password),
-            Some(1) if !working => {
-                cryptomator::wipe(d.password);
-                self.cm_raw = Some(d.vault.clone());
-                self.navigate(d.vault);
-            }
-            Some(2) if !working && !d.ready => {
+            Some(1) if !working && !d.ready => {
                 // Téléchargement et installation dans un fil
                 let (steps_tx, steps_rx) = mpsc::channel();
                 let (done_tx, done_rx) = mpsc::channel();
@@ -272,7 +266,7 @@ impl FileManager {
                 d.install = Some((steps_rx, done_rx, t!("Recherche de la dernière version…").to_string()));
                 self.cm_dialog = Some(d);
             }
-            Some(2) if !working => {
+            Some(1) if !working => {
                 if d.password.is_empty() {
                     d.error = Some(t!("Tapez le mot de passe du coffre.").to_string());
                     d.focus = true;

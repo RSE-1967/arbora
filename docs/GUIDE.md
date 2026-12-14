@@ -338,6 +338,13 @@ ou sur un onglet. Sur le même disque, ils sont déplacés ; vers un autre disqu
 Ctrl force la copie. Déposer sur la Corbeille met à la corbeille. Échap annule le geste.
 Les fichiers glissés depuis une autre application sont copiés dans le dossier affiché.
 
+Sous Windows, on peut aussi glisser des éléments hors de la fenêtre d'Arbora : vers
+SharePoint ou OneDrive dans le navigateur, une pièce jointe d'Outlook, Teams ou
+l'Explorateur, comme depuis l'Explorateur. Dès que le pointeur quitte la fenêtre,
+Windows prend le relais ; les fichiers sont toujours copiés, jamais déplacés. Sous Linux,
+ce n'est pas encore possible : pour envoyer des fichiers sur SharePoint, glissez-les sur
+le disque SharePoint de la barre latérale.
+
 ### Mise à jour automatique
 
 Quand un fichier est créé, supprimé ou renommé dans le dossier affiché par une autre
@@ -585,8 +592,7 @@ Arbora l'ouvre directement, sous Linux et sous Windows : un double clic sur le d
 du coffre (celui qui contient `vault.cryptomator`) demande le mot de passe, puis affiche
 le contenu déchiffré. Le coffre ouvert apparaît dans la barre latérale avec un cadenas :
 un clic sur le cadenas le verrouille. Fermer Arbora verrouille aussi les coffres ouverts
-dans cette fenêtre : enregistrez vos documents avant. « Voir les fichiers chiffrés »
-montre le dossier tel qu'il est sur le disque, sans le déverrouiller.
+dans cette fenêtre : enregistrez vos documents avant.
 
 Arbora ne chiffre rien lui-même : il passe par Cryptomator CLI, l'outil en ligne de
 commande officiel de Cryptomator. S'il est déjà sur l'ordinateur (dossier ci-dessous ou
@@ -811,6 +817,7 @@ FICHIERS_DEBUG=1 ./Arbora-x86_64.AppImage
   deux fenêtres ne partagent ni le presse-papiers interne ni l'historique d'annulation.
 - Coffres Cryptomator : pas sous macOS. Sous Windows, une deuxième fenêtre d'Arbora ne
   voit pas les coffres ouverts par la première.
+- Glisser des fichiers vers une autre application : Windows seulement.
 - La mise à jour automatique voit les fichiers ajoutés, retirés ou renommés, mais pas
   un fichier dont seul le contenu change (taille et date sont mises à jour à la
   prochaine ouverture du dossier ou avec F5).

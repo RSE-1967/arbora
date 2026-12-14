@@ -147,6 +147,7 @@ bouton Annuler lève un drapeau atomique que la copie vérifie à chaque mégaoc
 | `settings.rs` | préférences : lecture et écriture du fichier | oui |
 | `sorting.rs` | tri sur plusieurs critères (`SortChain`) | oui |
 | `dialog.rs` | boîtes de question au style de GNOME (AdwAlertDialog) | |
+| `dragout.rs` | glisser des fichiers hors de la fenêtre vers une autre application (Windows) | |
 | `archive.rs` | reconnaissance, extraction et compression des archives | oui |
 | `builtin_icons.rs` | icônes de fichiers intégrées (Windows, macOS, Linux sans thème), icônes symboliques manquantes (vue en colonnes) | |
 
@@ -163,6 +164,7 @@ Les modules marqués « oui » ne dépendent pas de l'interface : leurs tests to
 | hayro | rendu des PDF en pur Rust |
 | zip | lecture et écriture des documents Office et des archives |
 | serde_json | réponses de rclone (SharePoint) et de GitHub (installation de Cryptomator CLI) |
+| drag (Windows) | glisser des fichiers vers une autre application (OLE, DoDragDrop) |
 | dirs | dossiers personnels (Documents, Téléchargements…) |
 | chrono | dates locales |
 | zbus (Linux) | D-Bus en pur Rust : thème du portail, FileManager1 |
@@ -345,6 +347,18 @@ reconnaissent les deux (`sp_target`) et montent avant d'ouvrir. Le montage à l'
 de session est un raccourci `~/.config/autostart/arbora-sharepoint.desktop` qui lance
 `arbora --mount-sharepoint`, tenu à jour à chaque enregistrement. Linux seulement
 (`sharepoint::supported`).
+
+### Glisser vers une autre application (Windows)
+
+winit reçoit les fichiers déposés mais ne sait pas en envoyer. `drag_and_drop` (app.rs)
+surveille le glisser interne : si le pointeur quitte la fenêtre (position hors de
+`screen_rect` ou absente) bouton enfoncé, il range les chemins dans `drag_out`.
+`update` appelle alors `dragout::start` avec la fenêtre (`eframe::Frame`, qui fournit le
+handle Win32) : la crate `drag` lance `DoDragDrop`, toujours en copie, avec l'icône
+d'Arbora en 64 px. L'appel bloque jusqu'au dépôt ; Windows garde la souris pendant ce
+temps et egui ne voit pas le bouton relâché, d'où la remise à zéro du pointeur
+(`input_mut`). Sous Linux, `dragout::supported` est faux : la crate `drag` y demande une
+fenêtre GTK, que winit n'a pas.
 
 ### Coffres Cryptomator
 

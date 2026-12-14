@@ -675,7 +675,6 @@ pub const T: &[[&str; 4]] = &[
     ["Un document encore ouvert dans ce coffre ne pourra plus être enregistré.", "A document still open in this vault can no longer be saved.", "Ein noch geöffnetes Dokument in diesem Tresor kann nicht mehr gespeichert werden.", "Un documento ancora aperto in questa cassaforte non potrà più essere salvato."],
     ["Coffre « {} » déverrouillé", "Vault “{}” unlocked", "Tresor „{}“ entsperrt", "Cassaforte «{}» sbloccata"],
     ["Déverrouiller « {} »", "Unlock “{}”", "„{}“ entsperren", "Sblocca «{}»"],
-    ["Voir les fichiers chiffrés", "Show encrypted files", "Verschlüsselte Dateien anzeigen", "Mostra i file cifrati"],
     ["Déverrouiller", "Unlock", "Entsperren", "Sblocca"],
     ["Ouverture du coffre…", "Opening the vault…", "Tresor wird geöffnet…", "Apertura della cassaforte…"],
     ["Ce dossier est un coffre Cryptomator chiffré.", "This folder is an encrypted Cryptomator vault.", "Dieser Ordner ist ein verschlüsselter Cryptomator-Tresor.", "Questa cartella è una cassaforte cifrata di Cryptomator."],
@@ -712,4 +711,7 @@ pub const T: &[[&str; 4]] = &[
     ["Comme l'Explorateur Windows", "Like Windows Explorer", "Wie der Windows-Explorer", "Come Esplora file di Windows"],
     ["« rapport.pdf » avant « rapport (2).pdf » ; la ponctuation est ignorée", "“report.pdf” before “report (2).pdf”; punctuation is ignored", "„bericht.pdf“ vor „bericht (2).pdf“; Satzzeichen werden ignoriert", "«rapporto.pdf» prima di «rapporto (2).pdf»; la punteggiatura è ignorata"],
     ["Signes, puis chiffres, puis lettres : « _brouillon » et « 2024 » avant « avril »", "Symbols, then digits, then letters: “_draft” and “2024” before “april”", "Zeichen, dann Ziffern, dann Buchstaben: „_entwurf“ und „2024“ vor „april“", "Simboli, poi cifre, poi lettere: «_bozza» e «2024» prima di «aprile»"],
+    // Glisser vers une autre application (Windows)
+    ["1 élément copié vers l'autre application", "1 item copied to the other application", "1 Element in die andere Anwendung kopiert", "1 elemento copiato nell'altra applicazione"],
+    ["{} éléments copiés vers l'autre application", "{} items copied to the other application", "{} Elemente in die andere Anwendung kopiert", "{} elementi copiati nell'altra applicazione"],
 ];

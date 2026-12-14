@@ -19,6 +19,7 @@ mod create;
 mod cryptomator;
 mod desktop;
 mod dialog;
+mod dragout;
 mod docthumb;
 mod favorites;
 #[cfg(target_os = "linux")]
