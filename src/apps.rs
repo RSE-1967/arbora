@@ -279,15 +279,122 @@ pub fn mime_from_extension(path: &Path) -> String {
     .to_string()
 }
 
-/// Ouvre des fichiers avec une application donnée (gio gère Flatpak et les terminaux)
+/// Commande lancée pour l'utilisateur, sans les variables de l'AppImage d'Arbora :
+/// une autre AppImage lancée avec APPDIR ou APPIMAGE hérités se trompe de dossier
+pub fn user_command(prog: &str) -> Command {
+    let mut c = Command::new(prog);
+    for v in ["APPIMAGE", "APPDIR", "ARGV0", "OWD"] {
+        c.env_remove(v);
+    }
+    c
+}
+
+/// Lance la commande et attend son verdict, au plus `limit` : `gio launch` et
+/// `gio open` rendent la main dès que l'application est partie. Au-delà, on la
+/// laisse tourner (un fil attend sa fin, pour ne pas laisser de processus zombie).
+fn run_checked(mut cmd: Command, limit: std::time::Duration) -> Result<(), String> {
+    use std::process::Stdio;
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    let start = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(status)) => {
+                let mut err = String::new();
+                if let Some(mut e) = child.stderr.take() {
+                    use std::io::Read;
+                    let _ = e.read_to_string(&mut err);
+                }
+                let err = err.lines().filter(|l| !l.trim().is_empty()).last().unwrap_or("").trim().to_string();
+                return Err(if err.is_empty() { status.to_string() } else { err });
+            }
+            Ok(None) if start.elapsed() < limit => std::thread::sleep(std::time::Duration::from_millis(50)),
+            Ok(None) => {
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+                return Ok(());
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+}
+
+/// Ouvre des fichiers avec une application donnée (gio gère Flatpak et les
+/// terminaux). Bloquant quelques instants : vérifie que le lancement a réussi.
 pub fn launch(app: &AppInfo, files: &[PathBuf]) -> Result<(), String> {
-    Command::new("gio")
-        .arg("launch")
-        .arg(&app.path)
-        .args(files)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    let mut c = user_command("gio");
+    c.arg("launch").arg(&app.path).args(files);
+    run_checked(c, std::time::Duration::from_secs(8))
+}
+
+/// Raccourci .desktop pour une commande saisie dans « Ouvrir avec » :
+/// (identifiant, nom affiché, contenu du fichier)
+pub fn custom_entry(cmd: &str, mime: &str) -> (String, String, String) {
+    let cmd = cmd.replace(['\n', '\r'], " ");
+    let cmd = cmd.trim();
+    let prog = cmd.split_whitespace().next().unwrap_or("commande");
+    let name = Path::new(prog).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| prog.to_string());
+    let slug: String = cmd
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
+        .collect::<String>()
+        .split('-')
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    let slug: String = slug.chars().take(40).collect();
+    let id = format!("arbora-{}.desktop", if slug.is_empty() { "commande".to_string() } else { slug });
+    // Le fichier à la fin, sauf si la commande dit déjà où le mettre
+    let exec = if ["%f", "%F", "%u", "%U"].iter().any(|k| cmd.contains(k)) { cmd.to_string() } else { format!("{cmd} %f") };
+    let mime_line = if mime.is_empty() { String::new() } else { format!("MimeType={mime};\n") };
+    let text = format!(
+        "[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\n{mime_line}NoDisplay=true\nTerminal=false\nX-Arbora-Commande=true\n"
+    );
+    (id, name, text)
+}
+
+/// Crée (ou remplace) le raccourci personnel d'une commande et rend l'application
+pub fn custom_app(cmd: &str, mime: &str) -> Result<AppInfo, String> {
+    let (id, name, text) = custom_entry(cmd, mime);
+    let dir = data_home().ok_or_else(|| "~/.local/share".to_string())?.join("applications");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(&id);
+    std::fs::write(&path, text).map_err(|e| e.to_string())?;
+    Ok(AppInfo { id, name, icon: None, path })
+}
+
+/// Pourquoi un fichier n'a pas pu être ouvert
+#[derive(Debug, PartialEq)]
+pub enum OpenError {
+    /// Aucune application connue pour ce type (type MIME)
+    NoApp(String),
+    /// L'application n'a pas démarré
+    Failed(String),
+}
+
+/// Ouvre un fichier avec son application par défaut, en vérifiant le résultat.
+/// Avec la liste des applications : la même que GNOME Fichiers (mimeapps.list),
+/// lancée par `gio launch`. Sans elle (pas encore chargée) : `gio open`, puis
+/// `xdg-open`. Bloquant : à appeler dans un fil.
+pub fn open_checked(index: Option<&AppIndex>, file: &Path) -> Result<(), OpenError> {
+    if let Some(index) = index {
+        let mime = content_type(file);
+        let ow = open_with(index, &mime, &read_mimeapps());
+        return match ow.default {
+            Some(app) => launch(&app, &[file.to_path_buf()]).map_err(OpenError::Failed),
+            None => Err(OpenError::NoApp(mime)),
+        };
+    }
+    let secs = std::time::Duration::from_secs(8);
+    let mut gio = user_command("gio");
+    gio.arg("open").arg(file);
+    run_checked(gio, secs).or_else(|_| {
+        let mut x = user_command("xdg-open");
+        x.arg(file);
+        run_checked(x, secs)
+    })
+    .map_err(OpenError::Failed)
 }
 
 /// « Toujours utiliser pour ce type de fichier »
@@ -562,6 +669,25 @@ mod tests {
         let rm = "[Removed Associations]\napplication/pdf=firefox.desktop;\n".to_string();
         let o = open_with(&i, "application/pdf", &[rm]);
         assert!(o.others.is_empty());
+    }
+
+    #[test]
+    fn commande_personnelle() {
+        let (id, name, text) = custom_entry("/opt/outils/Mon Éditeur --nouveau", "text/markdown");
+        assert_eq!(id, "arbora-opt-outils-mon-diteur-nouveau.desktop");
+        assert_eq!(name, "Mon");
+        assert!(text.contains("Exec=/opt/outils/Mon Éditeur --nouveau %f\n"));
+        assert!(text.contains("MimeType=text/markdown;\n"));
+        assert!(text.contains("NoDisplay=true"));
+        // Emplacement du fichier déjà indiqué : rien n'est ajouté
+        let (_, name, text) = custom_entry("gimp %U", "");
+        assert_eq!(name, "gimp");
+        assert!(text.contains("Exec=gimp %U\n"));
+        assert!(!text.contains("MimeType"));
+        // Le raccourci se relit comme une application
+        let (info, mimes) = parse_desktop(&custom_entry("geany", "text/plain").2, "x.desktop", Path::new("/x.desktop"), "fr").unwrap();
+        assert_eq!(info.name, "geany");
+        assert_eq!(mimes, vec!["text/plain".to_string()]);
     }
 
     #[test]

@@ -714,4 +714,14 @@ pub const T: &[[&str; 4]] = &[
     // Glisser vers une autre application (Windows)
     ["1 élément copié vers l'autre application", "1 item copied to the other application", "1 Element in die andere Anwendung kopiert", "1 elemento copiato nell'altra applicazione"],
     ["{} éléments copiés vers l'autre application", "{} items copied to the other application", "{} Elemente in die andere Anwendung kopiert", "{} elementi copiati nell'altra applicazione"],
+    // Ouvrir avec, aperçu Markdown
+    ["Afficher toutes les applications", "Show all applications", "Alle Anwendungen anzeigen", "Mostra tutte le applicazioni"],
+    ["Aucune application n'ouvre encore ce type de fichier ({}). Choisissez-en une.", "No application opens this file type yet ({}). Choose one.", "Noch keine Anwendung öffnet diesen Dateityp ({}). Wählen Sie eine aus.", "Nessuna applicazione apre ancora questo tipo di file ({}). Scegline una."],
+    ["Aucune application n'ouvre encore les fichiers {}. Choisissez-en une.", "No application opens {} files yet. Choose one.", "Noch keine Anwendung öffnet {}-Dateien. Wählen Sie eine aus.", "Nessuna applicazione apre ancora i file {}. Scegline una."],
+    ["Autre commande…", "Other command…", "Anderer Befehl…", "Altro comando…"],
+    ["Commande (le fichier est ajouté à la fin)", "Command (the file is added at the end)", "Befehl (die Datei wird am Ende angehängt)", "Comando (il file viene aggiunto alla fine)"],
+    ["L'application par défaut n'a pas démarré : {}", "The default application did not start: {}", "Die Standardanwendung ist nicht gestartet: {}", "L'applicazione predefinita non si è avviata: {}"],
+    ["Mis en forme", "Formatted", "Formatiert", "Formattato"],
+    ["Source", "Source", "Quelltext", "Sorgente"],
+    ["par défaut", "default", "Standard", "predefinita"],
 ];

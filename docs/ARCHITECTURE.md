@@ -121,6 +121,7 @@ bouton Annuler lève un drapeau atomique que la copie vérifie à chaque mégaoc
 | `natural.rs` | tri naturel et clé de recherche sans accents | oui |
 | `kinds.rs` | types de fichiers d'après l'extension | |
 | `preview.rs` | construction et affichage des aperçus | |
+| `markdown.rs` | aperçu Markdown : analyse en blocs et en morceaux mis en forme, rendu egui | oui |
 | `office_parse.rs` | analyse des .docx et .xlsx (XML lu à la main) | oui |
 | `odf.rs` | analyse des .odt, .ods, .odp vers les mêmes modèles | oui |
 | `legacy.rs` | anciens .doc et .xls : conteneur OLE2, texte Word, classeur Excel (BIFF8) | oui |
@@ -296,6 +297,44 @@ Ctrl+plus, Ctrl+moins et Ctrl+0 arrivent par `handle_keys` (`Action::GridZoom`,
 `zoom_acc` par `wheel_zoom` : un cran chaque fois que le geste dépasse 15 %. La
 glissière du menu de tri envoie `GridZoomSet`. Après chaque changement, la sélection
 est ramenée à l'écran.
+
+### Ouverture d'un fichier
+
+`open_file` ne lance plus rien à l'aveugle. Sous Linux, un fil appelle
+`apps::open_checked` : type MIME (`gio info`), application par défaut lue comme GNOME
+(`open_with`, mimeapps.list), puis `gio launch` attendu au plus 8 s (`run_checked` lit
+le code de retour et la dernière ligne d'erreur ; au-delà, un fil attend la fin pour ne
+pas laisser de zombie). Sans liste d'applications (pas encore chargée) : `gio open`,
+puis `xdg-open`. Les commandes passent par `apps::user_command`, qui retire APPIMAGE,
+APPDIR, ARGV0 et OWD : une autre AppImage lancée avec ces variables héritées se trompe de
+dossier. Le résultat revient par `OpenDone` (`poll_open_done`) : sans application
+(`OpenError::NoApp`), la boîte « Ouvrir avec » s'ouvre avec une explication (`note`) et
+la case « Toujours » cochée ; en cas d'échec (`Failed`), avec le message.
+
+Sous Windows, `fs_ops::open_default` appelle `ShellExecuteW` (verbe « open ») au lieu de
+`explorer chemin`, qui ouvrait parfois un dossier et ne signalait jamais d'échec. Les
+codes 31 et 27 (aucune association) deviennent `ErrorKind::Unsupported`, et Arbora ouvre
+« Ouvrir avec ».
+
+Le délai du double clic d'egui (0,3 s) est remplacé dans `apply_gs` par celui du
+système : clé `org.gnome.desktop.peripherals.mouse double-click` (400 ms par défaut) ou
+`GetDoubleClickTime` sous Windows, borné entre 200 et 1500 ms
+(`input_options.max_double_click_delay`).
+
+« Autre commande… » (Linux) écrit un raccourci `arbora-<commande>.desktop` dans
+`~/.local/share/applications` (`apps::custom_app`, `NoDisplay=true`, type MIME du
+fichier) : `gio launch` et mimeapps.list le traitent comme une application.
+« Afficher toutes les applications » (Windows) lit `HKCR\Applications` et les deux
+`App Paths` avec `reg query /s` (`winassoc::all_apps`, analyse testée sous Linux).
+
+### Aperçu Markdown
+
+`markdown::parse` découpe le texte en blocs (titres # et soulignés, paragraphes, code
+``` ou indenté, citations, listes à puces, numérotées et cases à cocher, tableaux,
+traits, en-tête YAML) ; `markdown::inline` découpe une ligne en morceaux (gras,
+italique, barré, code, liens, images remplacées par leur texte). « _ » au milieu d'un
+mot et les délimiteurs sans fermeture restent du texte. `markdown::show` dessine avec
+egui (`horizontal_wrapped` par ligne, `hyperlink_to` pour les liens). Pas de HTML.
 
 ### « Ouvrir avec » sous Windows
 

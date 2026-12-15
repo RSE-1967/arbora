@@ -29,6 +29,7 @@ mod gnome;
 mod icons;
 mod kinds;
 mod legacy;
+mod markdown;
 mod natural;
 mod network;
 mod odf;

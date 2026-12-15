@@ -279,6 +279,61 @@ pub fn parse_reg_subkeys(out: &str, parent: &str) -> Vec<String> {
         .collect()
 }
 
+/// Sortie de `reg query … /s` : chaque clé avec ses valeurs
+pub fn parse_reg_tree(out: &str) -> Vec<(String, Vec<(String, String)>)> {
+    let mut v: Vec<(String, Vec<(String, String)>)> = Vec::new();
+    for line in out.lines() {
+        if line.starts_with("HKEY_") {
+            v.push((line.trim().to_string(), Vec::new()));
+        } else if let Some((_, vals)) = v.last_mut() {
+            vals.extend(parse_reg_values(line));
+        }
+    }
+    v
+}
+
+/// Commandes de toutes les applications connues du registre : celles déclarées pour
+/// « Ouvrir avec » (HKCR\Applications) et celles du menu Démarrer (App Paths)
+pub fn all_commands(applications: &str, app_paths: &[&str]) -> Vec<String> {
+    let mut cmds = Vec::new();
+    for (key, vals) in parse_reg_tree(applications) {
+        if key.to_lowercase().ends_with("\\shell\\open\\command") {
+            if let Some((_, d)) = vals.iter().find(|(n, _)| n.is_empty()) {
+                cmds.push(d.clone());
+            }
+        }
+    }
+    for out in app_paths {
+        for (key, vals) in parse_reg_tree(out) {
+            // Clés « …\App Paths\programme.exe » seulement
+            let Some(exe) = key.rsplit('\\').next() else { continue };
+            if !key.to_lowercase().contains("\\app paths\\") || !exe.to_lowercase().ends_with(".exe") {
+                continue;
+            }
+            if let Some((_, d)) = vals.iter().find(|(n, _)| n.is_empty()).filter(|(_, d)| !d.is_empty()) {
+                cmds.push(format!("\"{}\" \"%1\"", d.trim_matches('"')));
+            }
+        }
+    }
+    cmds
+}
+
+/// Toutes les applications, triées par nom. Lent (plusieurs secondes) : dans un fil.
+#[cfg(windows)]
+pub fn all_apps() -> Vec<WinApp> {
+    let apps = reg(&["HKCR\\Applications", "/s"]);
+    let hklm = reg(&["HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths", "/s"]);
+    let hkcu = reg(&["HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths", "/s"]);
+    let mut v = to_apps(all_commands(&apps, &[&hklm, &hkcu]));
+    v.sort_by_key(|a| a.name.to_lowercase());
+    v
+}
+
+#[cfg(not(windows))]
+pub fn all_apps() -> Vec<WinApp> {
+    Vec::new()
+}
+
 #[cfg(windows)]
 fn reg(args: &[&str]) -> String {
     use std::os::windows::process::CommandExt;
@@ -499,6 +554,22 @@ mod tests {
             app_name("C:\\Windows\\System32\\rundll32.exe", "\"C:\\Program Files\\Windows Photo Viewer\\PhotoViewer.dll\", ImageView_Fullscreen %1"),
             "Visionneuse de photos Windows"
         );
+    }
+
+    #[test]
+    fn toutes_les_applications() {
+        let apps = "\r\nHKEY_CLASSES_ROOT\\Applications\\notepad++.exe\r\n    FriendlyAppName    REG_SZ    Notepad++\r\n\r\n\
+            HKEY_CLASSES_ROOT\\Applications\\notepad++.exe\\shell\\open\\command\r\n    (Standard)    REG_SZ    \"C:\\N\\notepad++.exe\" \"%1\"\r\n\r\n\
+            HKEY_CLASSES_ROOT\\Applications\\vide.exe\\shell\\open\\command\r\n";
+        let paths = "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\WINWORD.EXE\r\n    (Default)    REG_SZ    C:\\Office\\WINWORD.EXE\r\n    Path    REG_SZ    C:\\Office\\\r\n\r\n\
+            HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\WINWORD.EXE\\SupportedProtocols\r\n    mailto    REG_SZ    \r\n";
+        let tree = parse_reg_tree(paths);
+        assert_eq!(tree.len(), 2);
+        assert_eq!(tree[0].1.len(), 2);
+        let cmds = all_commands(apps, &[paths]);
+        assert_eq!(cmds, vec!["\"C:\\N\\notepad++.exe\" \"%1\"".to_string(), "\"C:\\Office\\WINWORD.EXE\" \"%1\"".to_string()]);
+        let v = to_apps(cmds);
+        assert_eq!(v[1].name, "Microsoft Word");
     }
 
     #[test]

@@ -407,15 +407,75 @@ fn percent_encode(s: &str) -> String {
 }
 
 /// Ouvre un fichier avec l'application par défaut du système.
+/// Ouvre avec l'application par défaut du système. Sous Windows, une erreur de genre
+/// `Unsupported` signale qu'aucune application n'est associée au type de fichier.
 pub fn open_default(path: &Path) -> io::Result<()> {
-    #[cfg(target_os = "macos")]
-    let mut cmd = std::process::Command::new("open");
     #[cfg(target_os = "windows")]
-    let mut cmd = std::process::Command::new("explorer");
+    {
+        win_shell::open(path)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open").arg(path).spawn().map(|_| ())
+    }
     #[cfg(all(unix, not(target_os = "macos")))]
-    let mut cmd = std::process::Command::new("xdg-open");
+    {
+        std::process::Command::new("xdg-open").arg(path).spawn().map(|_| ())
+    }
+}
 
-    cmd.arg(path).spawn().map(|_| ())
+/// Windows : ShellExecuteW, comme un double clic dans l'Explorateur. Plus sûr que
+/// « explorer chemin », qui ouvre parfois un dossier au lieu du fichier (virgules,
+/// chemins longs) et ne dit jamais si l'ouverture a échoué.
+#[cfg(target_os = "windows")]
+mod win_shell {
+    use std::io;
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::Path;
+
+    #[link(name = "shell32")]
+    extern "system" {
+        fn ShellExecuteW(
+            hwnd: *mut std::ffi::c_void,
+            operation: *const u16,
+            file: *const u16,
+            parameters: *const u16,
+            directory: *const u16,
+            show: i32,
+        ) -> isize;
+    }
+    const SW_SHOWNORMAL: i32 = 1;
+    /// Aucune application associée, ou association incomplète
+    const SE_ERR_NOASSOC: isize = 31;
+    const SE_ERR_ASSOCINCOMPLETE: isize = 27;
+
+    fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
+        s.encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    pub fn open(path: &Path) -> io::Result<()> {
+        let file = wide(path.as_os_str());
+        let verb = wide(std::ffi::OsStr::new("open"));
+        let dir = path.parent().map(|d| wide(d.as_os_str()));
+        let r = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                verb.as_ptr(),
+                file.as_ptr(),
+                std::ptr::null(),
+                dir.as_ref().map_or(std::ptr::null(), |d| d.as_ptr()),
+                SW_SHOWNORMAL,
+            )
+        };
+        // Plus de 32 : réussi ; sinon un code d'erreur
+        match r {
+            r if r > 32 => Ok(()),
+            SE_ERR_NOASSOC | SE_ERR_ASSOCINCOMPLETE => Err(io::Error::new(io::ErrorKind::Unsupported, "no association")),
+            2 | 3 => Err(io::Error::from(io::ErrorKind::NotFound)),
+            5 => Err(io::Error::from(io::ErrorKind::PermissionDenied)),
+            r => Err(io::Error::other(format!("ShellExecute {r}"))),
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

@@ -200,6 +200,9 @@ flèches passent d'un fichier à l'autre sans le fermer.
 
 - Images (PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, SVG), avec miniatures en vue grille.
 - Texte et code source.
+- Markdown (.md) : mis en forme, avec titres, gras, italique, listes, cases à cocher,
+  tableaux, citations, blocs de code et liens cliquables. « Source » montre le texte
+  brut ; le choix est gardé jusqu'à la fermeture d'Arbora.
 - Word (.docx) : page blanche avec la mise en forme d'origine (titres, gras, couleurs,
   alignement, listes, tableaux, images, sauts de page).
 - Excel (.xlsx) : grille avec en-têtes de lignes et de colonnes, cellules fusionnées,
@@ -255,6 +258,26 @@ autre application, Ouvrir dans un nouvel onglet ou une nouvelle fenêtre, Couper
 Déplacer vers…,
 Copier vers…, Dupliquer, Renommer, Compresser, Ajouter aux favoris, Ajouter aux signets,
 Mettre à la corbeille, Propriétés. Dans la corbeille : Restaurer, Supprimer définitivement.
+
+### Double clic et « Ouvrir avec »
+
+Le double clic suit le délai choisi dans le système (réglages de la souris de GNOME ou
+de Windows) : un double clic un peu lent n'est plus pris pour deux clics simples.
+
+Un fichier s'ouvre avec la même application que dans GNOME Fichiers ou l'Explorateur.
+Arbora vérifie que l'application a bien démarré. Si aucune application n'est prévue
+pour ce type de fichier, ou si elle ne démarre pas, la boîte « Ouvrir avec » s'ouvre
+d'elle-même et dit pourquoi. Quand aucune application n'était prévue, la case
+« Toujours utiliser pour ce type de fichier » est déjà cochée : le choix vaudra pour
+les double clics suivants. Décochez-la pour ouvrir cette fois seulement.
+
+Dans « Ouvrir avec », l'application utilisée aujourd'hui est marquée « par défaut ».
+Sous Linux, « Autres applications » liste toutes les applications installées, et
+« Autre commande… » accepte n'importe quelle commande (`libreoffice --writer`, un
+script…) : le fichier est ajouté à la fin, sauf si la commande contient déjà `%f`.
+Arbora crée pour elle un raccourci personnel dans `~/.local/share/applications`, qu'on
+peut garder comme application par défaut. Sous Windows, « Afficher toutes les
+applications » ajoute tous les programmes connus du registre.
 
 **Noms en double.** Quand on colle, glisse ou déplace un élément vers un dossier qui
 contient déjà un élément du même nom, Arbora demande quoi faire, comme Nautilus :

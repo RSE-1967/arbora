@@ -168,10 +168,45 @@ struct OpenDialog {
     loading: Option<mpsc::Receiver<(Vec<winassoc::WinApp>, Vec<winassoc::WinApp>)>>,
     /// Windows : programme choisi avec « Parcourir… »
     browse: Option<mpsc::Receiver<Option<PathBuf>>>,
+    /// Pourquoi la fenêtre s'est ouverte d'elle-même (aucune application, échec)
+    note: Option<String>,
+    /// Application actuelle pour ce type (marquée « par défaut » dans la liste)
+    current: Option<String>,
+    /// Windows : toutes les applications du registre, en arrière-plan
+    all_loading: Option<mpsc::Receiver<Vec<winassoc::WinApp>>>,
+    all_shown: bool,
+    /// Linux : commande saisie à la main (« Autre commande… »)
+    custom: Option<String>,
+}
+
+/// Fin d'une ouverture lancée en arrière-plan
+enum OpenDone {
+    /// Double clic : fichier et résultat
+    Default(PathBuf, Result<(), apps::OpenError>),
+    /// Application choisie : nom et résultat
+    App(String, Result<(), String>),
 }
 
 /// Windows : entrée « Application par défaut de Windows » de la boîte « Ouvrir avec »
 const WIN_DEFAULT: &str = "::windows";
+
+/// Délai du double clic choisi dans le système, en millisecondes
+fn system_double_click_ms(g: &gnome::GnomeSettings) -> u32 {
+    #[cfg(windows)]
+    {
+        #[link(name = "user32")]
+        extern "system" {
+            fn GetDoubleClickTime() -> u32;
+        }
+        let _ = g;
+        // Réglage de la souris dans les paramètres de Windows (500 ms par défaut)
+        unsafe { GetDoubleClickTime() }
+    }
+    #[cfg(not(windows))]
+    {
+        g.double_click_ms
+    }
+}
 
 /// Windows : une application du registre présentée comme une application Linux.
 /// L'identifiant est la ligne de commande.
@@ -694,6 +729,9 @@ pub struct FileManager {
     open_info: Option<(PathBuf, apps::OpenWith)>,
     open_rx: Option<mpsc::Receiver<(PathBuf, apps::OpenWith)>>,
     open_tx: Option<mpsc::Sender<(Arc<apps::AppIndex>, PathBuf)>>,
+    /// Résultats des ouvertures lancées en arrière-plan (double clic, « Ouvrir avec »)
+    open_done_tx: mpsc::Sender<OpenDone>,
+    open_done_rx: Receiver<OpenDone>,
     terminal: Option<apps::Terminal>,
     open_dialog: Option<OpenDialog>,
     props: Option<PropsDialog>,
@@ -871,6 +909,7 @@ impl FileManager {
         let (col_tx, col_rx) = mpsc::channel();
         let (sp_tx, sp_rx) = mpsc::channel();
         let (cm_tx, cm_rx) = mpsc::channel();
+        let (open_done_tx, open_done_rx) = mpsc::channel();
         // Coffres ouverts par une autre fenêtre ou restés ouverts après un arrêt brutal
         cryptomator::rescan();
         let mut icons = Icons::new(glyphs);
@@ -964,6 +1003,8 @@ impl FileManager {
             open_info: None,
             open_rx: None,
             open_tx: None,
+            open_done_tx,
+            open_done_rx,
             terminal: None,
             open_dialog: None,
             props: None,
@@ -1397,9 +1438,15 @@ impl FileManager {
     }
 
     fn open_with_dialog(&mut self, p: PathBuf) {
+        self.open_with_dialog_ex(p, None, false);
+    }
+
+    /// Boîte « Ouvrir avec ». `note` : pourquoi elle s'ouvre d'elle-même ; `always` :
+    /// case « Toujours utiliser » déjà cochée (aucune application n'était définie)
+    fn open_with_dialog_ex(&mut self, p: PathBuf, note: Option<String>, always: bool) {
         #[cfg(target_os = "windows")]
         {
-            self.open_with_dialog_win(p);
+            self.open_with_dialog_win(p, note, always);
             return;
         }
         #[allow(unreachable_code)]
@@ -1422,11 +1469,16 @@ impl FileManager {
                 recommended,
                 others,
                 chosen,
-                always: false,
+                always,
                 filter: String::new(),
                 win: false,
                 loading: None,
                 browse: None,
+                note,
+                current: ow.default.map(|a| a.id),
+                all_loading: None,
+                all_shown: true,
+                custom: None,
             });
         }
     }
@@ -1436,7 +1488,7 @@ impl FileManager {
     /// Windows interdit de changer son application par défaut : le choix « Toujours »
     /// est donc gardé par Arbora (winassoc).
     #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-    fn open_with_dialog_win(&mut self, p: PathBuf) {
+    fn open_with_dialog_win(&mut self, p: PathBuf, note: Option<String>, always: bool) {
         let files = if p == self.current { vec![p.clone()] } else { self.targets(&p) };
         let ext = winassoc::ext_of(&p);
         let (tx, rx) = mpsc::channel();
@@ -1446,6 +1498,7 @@ impl FileManager {
             ctx.request_repaint();
         });
         let mut recommended: Vec<apps::AppInfo> = winassoc::get(&p).iter().map(win_app_info).collect();
+        let current = recommended.first().map(|a| a.id.clone()).or_else(|| Some(WIN_DEFAULT.to_string()));
         recommended.push(apps::AppInfo {
             id: WIN_DEFAULT.into(),
             name: t!("Application par défaut de Windows").into(),
@@ -1459,11 +1512,16 @@ impl FileManager {
             recommended,
             others: Vec::new(),
             chosen,
-            always: false,
+            always,
             filter: String::new(),
             win: true,
             loading: Some(rx),
             browse: None,
+            note,
+            current,
+            all_loading: None,
+            all_shown: false,
+            custom: None,
         });
     }
 
@@ -1478,9 +1536,47 @@ impl FileManager {
                 }
                 return;
             }
+            // Comme un double clic dans l'Explorateur ; sans application associée,
+            // Arbora propose d'en choisir une et de la retenir
+            match fs_ops::open_default(p) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
+                    let note = tf!("Aucune application n'ouvre encore les fichiers {}. Choisissez-en une.", winassoc::ext_of(p));
+                    self.open_with_dialog_ex(p.to_path_buf(), Some(note), true);
+                }
+                Err(e) => self.error(tf!("Impossible d'ouvrir « {} » : {}", name_of(p), e)),
+            }
+            return;
         }
-        if let Err(e) = fs_ops::open_default(p) {
-            self.error(tf!("Impossible d'ouvrir « {} » : {}", name_of(p), e));
+        // Linux : application par défaut de GNOME, lancée et vérifiée dans un fil ;
+        // le résultat revient par `poll_open_done`
+        #[allow(unreachable_code)]
+        {
+            let (file, index, tx, ctx) = (p.to_path_buf(), self.app_index.clone(), self.open_done_tx.clone(), self.ctx.clone());
+            std::thread::spawn(move || {
+                let r = apps::open_checked(index.as_deref(), &file);
+                let _ = tx.send(OpenDone::Default(file, r));
+                ctx.request_repaint();
+            });
+        }
+    }
+
+    /// Fin des ouvertures : en cas d'échec ou sans application, la boîte « Ouvrir
+    /// avec » s'ouvre pour choisir (et retenir) une application
+    fn poll_open_done(&mut self) {
+        while let Ok(done) = self.open_done_rx.try_recv() {
+            match done {
+                OpenDone::Default(_, Ok(())) | OpenDone::App(_, Ok(())) => {}
+                OpenDone::Default(p, Err(apps::OpenError::NoApp(mime))) => {
+                    let note = tf!("Aucune application n'ouvre encore ce type de fichier ({}). Choisissez-en une.", mime);
+                    self.open_with_dialog_ex(p, Some(note), true);
+                }
+                OpenDone::Default(p, Err(apps::OpenError::Failed(e))) => {
+                    let note = tf!("L'application par défaut n'a pas démarré : {}", e);
+                    self.open_with_dialog_ex(p, Some(note), false);
+                }
+                OpenDone::App(name, Err(e)) => self.error(tf!("Impossible de lancer {} : {}", name, e)),
+            }
         }
     }
 
@@ -1535,6 +1631,17 @@ impl FileManager {
                 }
             }
         }
+        // Windows : toutes les applications du registre (bouton « Afficher toutes… »)
+        if let Some(all) = d.all_loading.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            d.all_loading = None;
+            d.all_shown = true;
+            for a in all.iter().map(win_app_info) {
+                if !d.recommended.iter().chain(d.others.iter()).any(|r| r.id == a.id || r.name == a.name) {
+                    d.others.push(a);
+                }
+            }
+            d.others.sort_by_key(|a| a.name.to_lowercase());
+        }
         if let Some(r) = d.browse.as_ref().and_then(|rx| rx.try_recv().ok()) {
             d.browse = None;
             if let Some(exe) = r {
@@ -1551,6 +1658,7 @@ impl FileManager {
         let mut cancel = false;
         let mut browse = false;
         let mut system = false;
+        let mut show_all = false;
         let icons = &self.icons;
         let title = if d.files.len() == 1 { format!("« {} »", name_of(&d.files[0])) } else { tf!("{} fichiers", d.files.len()) };
         egui::Window::new(t!("Ouvrir avec"))
@@ -1560,6 +1668,10 @@ impl FileManager {
             .open(&mut open)
             .show(ctx, |ui| {
                 ui.set_width(420.0);
+                if let Some(note) = &d.note {
+                    ui.label(RichText::new(note.as_str()).color(ui.visuals().warn_fg_color));
+                    ui.add_space(4.0);
+                }
                 ui.label(tf!("Choisissez une application pour ouvrir {}", title));
                 ui.add_space(6.0);
                 ui.add(egui::TextEdit::singleline(&mut d.filter).hint_text(t!("Rechercher une application")).desired_width(f32::INFINITY));
@@ -1585,15 +1697,26 @@ impl FileManager {
                             if let Some(uri) = icons.app_icon(a.icon.as_deref()) {
                                 icons.paint_uri(ui, &uri, ir, Color32::WHITE);
                             }
-                            ui.painter().text(
+                            let name_rect = ui.painter().text(
                                 pos2(rect.left() + 46.0, rect.center().y),
                                 Align2::LEFT_CENTER,
                                 &a.name,
                                 FontId::proportional(body_size(ui)),
                                 ui.visuals().text_color(),
                             );
+                            // Application utilisée aujourd'hui au double clic
+                            if d.current.as_deref() == Some(a.id.as_str()) {
+                                ui.painter().text(
+                                    pos2(name_rect.right() + 8.0, rect.center().y),
+                                    Align2::LEFT_CENTER,
+                                    t!("par défaut"),
+                                    FontId::proportional(body_size(ui) * 0.85),
+                                    ui.visuals().weak_text_color(),
+                                );
+                            }
                             if resp.clicked() {
                                 d.chosen = Some(a.id.clone());
+                                d.custom = None;
                             }
                             if resp.double_clicked() {
                                 go = true;
@@ -1617,6 +1740,38 @@ impl FileManager {
                             system = true;
                         }
                     });
+                    if !d.all_shown {
+                        ui.horizontal(|ui| {
+                            if d.all_loading.is_some() {
+                                ui.spinner();
+                                ui.label(RichText::new(t!("Recherche des applications…")).weak());
+                            } else if ui.button(t!("Afficher toutes les applications")).clicked() {
+                                show_all = true;
+                            }
+                        });
+                    }
+                }
+                // Linux : n'importe quelle commande (« libreoffice --writer », un script…)
+                if !d.win {
+                    ui.add_space(4.0);
+                    match d.custom.as_mut() {
+                        None => {
+                            if ui.button(t!("Autre commande…")).clicked() {
+                                d.custom = Some(String::new());
+                                d.chosen = None;
+                            }
+                        }
+                        Some(cmd) => {
+                            ui.label(RichText::new(t!("Commande (le fichier est ajouté à la fin)")).weak());
+                            let r = ui.add(egui::TextEdit::singleline(cmd).hint_text("gnome-text-editor").desired_width(f32::INFINITY));
+                            if r.changed() {
+                                d.chosen = None;
+                            }
+                            if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !cmd.trim().is_empty() {
+                                go = true;
+                            }
+                        }
+                    }
                 }
                 ui.add_space(6.0);
                 if d.files.len() == 1 && !d.files[0].is_dir() && !(d.win && d.mime.is_empty()) {
@@ -1629,7 +1784,8 @@ impl FileManager {
                 }
                 ui.add_space(6.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add_enabled(d.chosen.is_some(), egui::Button::new(t!("Ouvrir"))).clicked() {
+                    let custom_ok = d.custom.as_deref().is_some_and(|c| !c.trim().is_empty());
+                    if ui.add_enabled(d.chosen.is_some() || custom_ok, egui::Button::new(t!("Ouvrir"))).clicked() {
                         go = true;
                     }
                     if ui.button(t!("Annuler")).clicked() {
@@ -1650,17 +1806,39 @@ impl FileManager {
             winassoc::system_dialog(&d.files[0]);
             return;
         }
+        if show_all {
+            let (tx, rx) = mpsc::channel();
+            let ctx = self.ctx.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(winassoc::all_apps());
+                ctx.request_repaint();
+            });
+            d.all_loading = Some(rx);
+        }
         if go && d.win {
             let app = d.recommended.iter().chain(d.others.iter()).find(|a| Some(&a.id) == d.chosen.as_ref()).cloned();
             if let Some(app) = app {
                 self.win_open_chosen(&d, &app);
             }
         } else if go {
-            let app = d.recommended.iter().chain(d.others.iter()).find(|a| Some(&a.id) == d.chosen.as_ref()).cloned();
-            if let Some(app) = app {
-                if let Err(e) = apps::launch(&app, &d.files) {
-                    self.error(tf!("Impossible de lancer {} : {}", app.name, e));
+            let mut app = d.recommended.iter().chain(d.others.iter()).find(|a| Some(&a.id) == d.chosen.as_ref()).cloned();
+            // Commande saisie : un raccourci personnel est créé pour elle
+            if app.is_none() {
+                if let Some(cmd) = d.custom.as_deref().filter(|c| !c.trim().is_empty()) {
+                    match apps::custom_app(cmd, &d.mime) {
+                        Ok(a) => app = Some(a),
+                        Err(e) => self.error(tf!("Réglage non enregistré : {}", e)),
+                    }
                 }
+            }
+            if let Some(app) = app {
+                // Lancement vérifié dans un fil : la fenêtre ne se fige pas
+                let (a, files, tx, ctx) = (app.clone(), d.files.clone(), self.open_done_tx.clone(), self.ctx.clone());
+                std::thread::spawn(move || {
+                    let r = apps::launch(&a, &files);
+                    let _ = tx.send(OpenDone::App(a.name.clone(), r));
+                    ctx.request_repaint();
+                });
                 if d.always {
                     match apps::set_default(&d.mime, &app.id) {
                         Ok(()) => self.info(tf!("{} ouvrira désormais ce type de fichier", app.name)),
@@ -2718,6 +2896,7 @@ impl FileManager {
         self.poll_tasks();
         self.sp_poll();
         self.cm_poll();
+        self.poll_open_done();
         // Double clic sur une archive : extraire ou ouvrir ?
         if let Some(p) = self.archive_ask.clone() {
             let heading = tf!("Extraire « {} » ?", short_middle(&name_of(&p), 36));
@@ -6756,6 +6935,12 @@ impl FileManager {
         }
         if first || old.text_scale != g.text_scale {
             ctx.set_zoom_factor(g.text_scale);
+        }
+        // Double clic au rythme du système (egui : 0,3 s ; GNOME : 0,4 s ; Windows :
+        // 0,5 s) : un double clic un peu lent n'est plus pris pour deux clics simples
+        if first || old.double_click_ms != g.double_click_ms {
+            let ms = system_double_click_ms(&g).clamp(200, 1500);
+            ctx.options_mut(|o| o.input_options.max_double_click_delay = ms as f64 / 1000.0);
         }
         self.thumbs.enabled = g.thumbnails != gnome::ThumbPolicy::Never;
         if old.remember_recent != g.remember_recent {

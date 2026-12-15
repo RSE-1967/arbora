@@ -99,6 +99,13 @@
     <display_length compare="ge">720</display_length>
   </requires>
   <releases>
+    <release version="1.16.0" date="2026-12-15">
+      <description>
+        <p>Double-clicking a file is more reliable: Arbora follows the double-click speed of the system, checks that the application really started and, if no application is set for the file type, asks which one to use and can remember it.</p>
+        <p>The Open With dialog marks the current default application, accepts any command on Linux and can list all installed programs on Windows.</p>
+        <p>Markdown files are shown formatted in the preview, with a button to see the source.</p>
+      </description>
+    </release>
     <release version="1.15.0" date="2026-12-14">
       <description>
         <p>Cryptomator vaults also open on Windows, with WinFsp. If Cryptomator CLI is missing, Arbora explains what it is and offers to download and install it, only with the user's consent.</p>

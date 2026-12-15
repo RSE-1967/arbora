@@ -24,6 +24,8 @@ type Res<T> = Result<T, Box<dyn Error>>;
 pub enum Content {
     Image { uri: String },
     Text { text: String, truncated: bool, code: bool },
+    /// Markdown mis en forme, avec son texte brut (bouton « Source »)
+    Markdown { blocks: Vec<crate::markdown::Block>, text: String, truncated: bool },
     Document { text: String },
     Table { rows: Vec<Vec<String>>, truncated: bool },
     Folder { dirs: usize, files: usize, sample: Vec<(bool, String)> },
@@ -147,6 +149,7 @@ pub fn build_page(path: &Path, pdf_page: usize, pdf_px: u32) -> Preview {
                 _ => ods(path).map(|t| table_content(t, &mut extra)),
             },
             (_, "csv") | (_, "tsv") => csv(path).map(|t| table_content(t, &mut extra)),
+            (_, "md" | "markdown" | "mdown" | "mkd") => markdown(path, &mut extra),
             (FileKind::Image, ext) => Ok(image(path, ext, &mut extra)),
             (FileKind::Text, _) | (FileKind::Code, _) => text(path, kind == FileKind::Code, &mut extra),
             (FileKind::Pdf, _) => pdf(path, pdf_page, pdf_px, &mut extra),
@@ -259,6 +262,15 @@ fn text(path: &Path, code: bool, extra: &mut Vec<(String, String)>) -> Res<Conte
         extra.push((t!("Mots").into(), text.split_whitespace().count().to_string()));
     }
     Ok(Content::Text { text, truncated, code })
+}
+
+/// Markdown : mis en forme, le texte brut reste disponible
+fn markdown(path: &Path, extra: &mut Vec<(String, String)>) -> Res<Content> {
+    let (buf, truncated) = read_limited(path, TEXT_LIMIT)?;
+    let text = String::from_utf8_lossy(&buf).into_owned();
+    extra.push((t!("Mots").into(), text.split_whitespace().count().to_string()));
+    extra.push((t!("Format").into(), "Markdown".into()));
+    Ok(Content::Markdown { blocks: crate::markdown::parse(&text), text, truncated })
 }
 
 fn doc_content(text: String, extra: &mut Vec<(String, String)>) -> Content {
@@ -889,6 +901,36 @@ pub fn show(ui: &mut egui::Ui, icons: &crate::icons::Icons, p: &Preview, large: 
                                 ui.add(egui::Label::new(rt).extend());
                             } else {
                                 ui.add(egui::Label::new(rt).wrap());
+                            }
+                            if *truncated {
+                                ui.label(RichText::new(t!("… (aperçu tronqué)")).weak().italics());
+                            }
+                        });
+                });
+            }
+            Content::Markdown { blocks, text, truncated } => {
+                // Mis en forme ou texte brut : choix gardé pendant la séance
+                let id = egui::Id::new("md_source");
+                let mut source = ui.ctx().data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+                ui.horizontal(|ui| {
+                    if ui.selectable_label(!source, t!("Mis en forme")).clicked() {
+                        source = false;
+                    }
+                    if ui.selectable_label(source, t!("Source")).clicked() {
+                        source = true;
+                    }
+                });
+                ui.ctx().data_mut(|d| d.insert_temp(id, source));
+                frame.show(ui, |ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt(("md", large))
+                        .max_height(max_h)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            if source {
+                                ui.add(egui::Label::new(RichText::new(text.as_str()).monospace().size(12.0)).wrap());
+                            } else {
+                                crate::markdown::show(ui, blocks);
                             }
                             if *truncated {
                                 ui.label(RichText::new(t!("… (aperçu tronqué)")).weak().italics());

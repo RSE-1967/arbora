@@ -77,6 +77,8 @@ pub struct GnomeSettings {
     pub item_counts: bool,
     pub remember_recent: bool,
     pub delete_permanently: bool,
+    /// Délai maximal entre les deux clics d'un double clic, en millisecondes
+    pub double_click_ms: u32,
 }
 
 impl Default for GnomeSettings {
@@ -103,6 +105,7 @@ impl Default for GnomeSettings {
             item_counts: true,
             remember_recent: true,
             delete_permanently: false,
+            double_click_ms: 400,
         }
     }
 }
@@ -194,6 +197,13 @@ impl GnomeSettings {
         }
         s.sort_reverse = flag("org.gnome.nautilus.preferences default-sort-in-reverse-order", false);
         s.single_click = get("org.gnome.nautilus.preferences click-policy") == Some("single");
+        // « 400 » ou « int32 400 » selon la version de gsettings
+        if let Some(ms) = get("org.gnome.desktop.peripherals.mouse double-click")
+            .and_then(|v| v.split_whitespace().last())
+            .and_then(|v| v.parse::<u32>().ok())
+        {
+            s.double_click_ms = ms;
+        }
         s.detailed_dates = get("org.gnome.nautilus.preferences date-time-format") == Some("detailed");
         s.thumbnails = match get("org.gnome.nautilus.preferences show-image-thumbnails") {
             Some("never") => ThumbPolicy::Never,
@@ -235,6 +245,7 @@ impl GnomeSettings {
 pub const SCHEMAS: &[&str] = &[
     "org.gnome.desktop.interface",
     "org.gnome.desktop.wm.preferences",
+    "org.gnome.desktop.peripherals.mouse",
     "org.gtk.gtk4.Settings.FileChooser",
     "org.gnome.nautilus.preferences",
     "org.gnome.nautilus.icon-view",
@@ -484,6 +495,15 @@ org.gnome.desktop.interface scaling-factor uint32 0
         assert_eq!(nautilus_date((2026, 8, 3, 9, 5), t, y, true, false), "3 août");
         assert_eq!(nautilus_date((2024, 2, 3, 9, 5), t, y, true, false), "3 févr. 2024");
         assert_eq!(nautilus_date((2024, 2, 3, 9, 5), t, y, true, true), "03.02.2024 09:05");
+    }
+
+    #[test]
+    fn double_clic() {
+        let m = parse_gsettings("org.gnome.desktop.peripherals.mouse double-click 550\n");
+        assert_eq!(GnomeSettings::from_map(&m).double_click_ms, 550);
+        let m = parse_gsettings("org.gnome.desktop.peripherals.mouse double-click int32 300\n");
+        assert_eq!(GnomeSettings::from_map(&m).double_click_ms, 300);
+        assert_eq!(GnomeSettings::default().double_click_ms, 400);
     }
 
     #[test]
