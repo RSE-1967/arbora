@@ -39,6 +39,9 @@ use sharepoint_ui::{SpDialog, SpDone};
 // Coffres Cryptomator : mot de passe et verrouillage (src/app/cryptomator_ui.rs)
 mod cryptomator_ui;
 use cryptomator_ui::{CmDialog, CmDone};
+// Éditeur de texte intégré (src/app/editor_ui.rs)
+mod editor_ui;
+use editor_ui::Editor;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -189,6 +192,13 @@ enum OpenDone {
 
 /// Windows : entrée « Application par défaut de Windows » de la boîte « Ouvrir avec »
 const WIN_DEFAULT: &str = "::windows";
+/// Entrée « Éditeur d'Arbora » de la boîte « Ouvrir avec » (fichiers texte)
+const ARBORA_EDITOR: &str = "::arbora-editeur";
+
+/// L'éditeur d'Arbora, présenté comme une application dans « Ouvrir avec »
+fn arbora_editor_app() -> apps::AppInfo {
+    apps::AppInfo { id: ARBORA_EDITOR.into(), name: t!("Éditeur d'Arbora").into(), icon: None, path: PathBuf::new() }
+}
 
 /// Délai du double clic choisi dans le système, en millisecondes
 fn system_double_click_ms(g: &gnome::GnomeSettings) -> u32 {
@@ -484,6 +494,8 @@ enum Action {
     SpAuto(String),
     /// Verrouiller le coffre Cryptomator monté dans ce dossier
     CmLock(PathBuf),
+    /// Ouvrir un fichier texte dans l'éditeur d'Arbora
+    EditText(PathBuf),
 }
 
 /// Réglages communs avec Nautilus, tels qu'affichés dans la fenêtre Préférences
@@ -785,6 +797,13 @@ pub struct FileManager {
     cm_busy: HashSet<PathBuf>,
     /// Verrouillage refusé : dossier de montage, nom du coffre, message
     cm_force: Option<(PathBuf, String, String)>,
+    /// Éditeur de texte : fenêtres ouvertes, compteur, saisie en cours (les raccourcis
+    /// du gestionnaire se taisent), fermeture d'Arbora à confirmer
+    editors: Vec<Editor>,
+    next_editor: u64,
+    editor_focus: bool,
+    quit_confirm: bool,
+    quit_anyway: bool,
     /// Largeur des boutons à droite de la barre d'outils (mesurée à chaque image)
     toolbar_right_w: f32,
     /// Vue en colonnes : dossier de la première colonne
@@ -1044,6 +1063,11 @@ impl FileManager {
             cm_rx,
             cm_busy: HashSet::new(),
             cm_force: None,
+            editors: Vec::new(),
+            next_editor: 0,
+            editor_focus: false,
+            quit_confirm: false,
+            quit_anyway: false,
             toolbar_right_w: 0.0,
             col_root: PathBuf::new(),
             col_cache: std::collections::HashMap::new(),
@@ -1462,6 +1486,14 @@ impl FileManager {
             recommended.extend(ow.others.iter().cloned());
             let others: Vec<apps::AppInfo> =
                 index.visible().into_iter().filter(|a| !recommended.iter().any(|r| r.id == a.id)).collect();
+            let mut recommended = recommended;
+            let mut current = ow.default.map(|a| a.id);
+            if files.iter().any(|f| editor_ui::editable(f)) {
+                recommended.push(arbora_editor_app());
+                if self.settings.text_editor == "arbora" {
+                    current = Some(ARBORA_EDITOR.into());
+                }
+            }
             let chosen = recommended.first().map(|a| a.id.clone());
             self.open_dialog = Some(OpenDialog {
                 files,
@@ -1475,7 +1507,7 @@ impl FileManager {
                 loading: None,
                 browse: None,
                 note,
-                current: ow.default.map(|a| a.id),
+                current,
                 all_loading: None,
                 all_shown: true,
                 custom: None,
@@ -1498,7 +1530,13 @@ impl FileManager {
             ctx.request_repaint();
         });
         let mut recommended: Vec<apps::AppInfo> = winassoc::get(&p).iter().map(win_app_info).collect();
-        let current = recommended.first().map(|a| a.id.clone()).or_else(|| Some(WIN_DEFAULT.to_string()));
+        let mut current = recommended.first().map(|a| a.id.clone()).or_else(|| Some(WIN_DEFAULT.to_string()));
+        if files.iter().any(|f| editor_ui::editable(f)) {
+            recommended.push(arbora_editor_app());
+            if self.settings.text_editor == "arbora" {
+                current = Some(ARBORA_EDITOR.into());
+            }
+        }
         recommended.push(apps::AppInfo {
             id: WIN_DEFAULT.into(),
             name: t!("Application par défaut de Windows").into(),
@@ -1528,6 +1566,11 @@ impl FileManager {
     /// Ouvre un fichier avec son application : celle choisie dans Arbora (Windows),
     /// sinon celle du système
     fn open_file(&mut self, p: &Path) {
+        // Préférence « Fichiers texte : éditeur d'Arbora »
+        if self.settings.text_editor == "arbora" && editor_ui::editable(p) {
+            self.open_editor(p);
+            return;
+        }
         #[cfg(target_os = "windows")]
         {
             if let Some(a) = winassoc::get(p) {
@@ -1814,6 +1857,23 @@ impl FileManager {
                 ctx.request_repaint();
             });
             d.all_loading = Some(rx);
+        }
+        // Éditeur d'Arbora choisi : ouvert ici ; « Toujours » en fait le réglage du double clic
+        if go && d.chosen.as_deref() == Some(ARBORA_EDITOR) {
+            for f in d.files.iter().filter(|f| editor_ui::editable(f)) {
+                self.open_editor(f);
+            }
+            if d.always {
+                self.settings.text_editor = "arbora".into();
+                self.save_settings();
+                self.info(t!("Les fichiers texte s'ouvriront désormais dans l'éditeur d'Arbora"));
+            }
+            return;
+        }
+        // Une autre application retenue pour un fichier texte : le double clic l'utilise
+        if go && d.always && self.settings.text_editor == "arbora" && d.files.iter().any(|f| editor_ui::editable(f)) {
+            self.settings.text_editor = "systeme".into();
+            self.save_settings();
         }
         if go && d.win {
             let app = d.recommended.iter().chain(d.others.iter()).find(|a| Some(&a.id) == d.chosen.as_ref()).cloned();
@@ -4128,6 +4188,7 @@ impl FileManager {
             Action::SpUnmount(name) => self.sp_unmount(&name, false, false),
             Action::SpDelete(name) => self.sp_delete = Some(name),
             Action::CmLock(mount) => self.cm_lock(mount, false),
+            Action::EditText(p) => self.open_editor(&p),
             Action::SpAuto(name) => self.sp_toggle_auto(&name),
             Action::ForgetServer(uri) => {
                 if let Some(i) = self.servers.iter().position(|s| s.uri() == uri) {
@@ -4178,6 +4239,10 @@ impl FileManager {
     // -----------------------------------------------------------------------
 
     fn handle_keys(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
+        // Saisie dans l'éditeur de texte : les touches sont pour lui
+        if self.editor_focus {
+            return;
+        }
         struct K {
             esc: bool,
             space: bool,
@@ -6586,6 +6651,13 @@ impl eframe::App for FileManager {
         self.connect_ui(ctx);
         self.sharepoint_ui(ctx);
         self.cryptomator_ui(ctx);
+        self.editors_ui(ctx);
+        // Fermeture d'Arbora avec des documents non enregistrés : on demande d'abord
+        if ctx.input(|i| i.viewport().close_requested()) && !self.quit_anyway && self.editors_dirty() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.quit_confirm = true;
+        }
+        self.quit_ui(ctx);
         self.open_with_ui(ctx);
         self.props_ui(ctx);
         self.compress_ui(ctx);
@@ -7104,6 +7176,12 @@ impl FileManager {
                         ui.end_row();
                         ui.label(t!("Corbeille"));
                         ui.checkbox(&mut st.confirm_trash, t!("Demander avant de mettre à la corbeille"));
+                        ui.end_row();
+                        ui.label(t!("Fichiers texte"));
+                        ui.horizontal(|ui| {
+                            ui.radio_value(&mut st.text_editor, "systeme".to_string(), t!("Application du système"));
+                            ui.radio_value(&mut st.text_editor, "arbora".to_string(), t!("Éditeur d'Arbora"));
+                        });
                         ui.end_row();
                         ui.label(t!("Double clic sur une archive"));
                         ui.horizontal(|ui| {
@@ -8371,6 +8449,10 @@ fn item_menu(ui: &mut egui::Ui, e: &Entry, m: &MenuInfo, actions: &mut Vec<Actio
         }
         if cfg!(not(target_os = "macos")) && mitem(ui, t!("Ouvrir avec une autre application"), "", true) {
             actions.push(Action::OpenWithDialog(p.clone()));
+        }
+        // Fichier texte : l'éditeur d'Arbora, quel que soit le réglage du double clic
+        if single && editor_ui::editable(&p) && mitem(ui, t!("Modifier dans Arbora"), "", true) {
+            actions.push(Action::EditText(p.clone()));
         }
     }
     // Étiquettes et favoris en haut du menu : un menu plus haut que l'écran est

@@ -51,6 +51,8 @@ pub struct Settings {
     /// Ordre des noms : « gnome » (GNOME Fichiers) ou « windows » (Explorateur) ;
     /// vide : celui du système
     pub name_order: String,
+    /// Fichiers texte au double clic : « arbora » (éditeur intégré) ou « systeme »
+    pub text_editor: String,
     /// Vue en colonnes (Finder) par défaut, à la place de la grille ou de la liste
     pub columns_view: bool,
     /// Taille des icônes de la grille en pixels ; 0 = celle de GNOME (Nautilus)
@@ -91,6 +93,7 @@ impl Default for Settings {
             archive_open: "demander".into(),
             sort: String::new(),
             name_order: String::new(),
+            text_editor: "systeme".into(),
             columns_view: false,
             grid_icon: 0,
             sort_bar: false,
@@ -173,6 +176,7 @@ impl Settings {
                 "confirmer_corbeille" => flag(&mut s.confirm_trash),
                 "tri" => s.sort = v.to_string(),
                 "ordre_noms" => s.name_order = v.to_string(),
+                "editeur_texte" => s.text_editor = v.to_string(),
                 "vue_colonnes" => flag(&mut s.columns_view),
                 "taille_icones_grille" => s.grid_icon = v.parse().unwrap_or(0).min(512),
                 "barre_tri" => flag(&mut s.sort_bar),
@@ -215,6 +219,7 @@ impl Settings {
         let last = self.last_folder.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
         let tabs = self.tabs.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\t");
         let name_order = &self.name_order;
+        let text_editor = &self.text_editor;
         let roots = self.search_roots.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\t");
         format!(
             "# Préférences d'Arbora (modifiables aussi dans Préférences, Ctrl+,)\n\
@@ -232,6 +237,7 @@ impl Settings {
              archives = {}\n\
              tri = {}\n\
              ordre_noms = {name_order}\n\
+             editeur_texte = {text_editor}\n\
              vue_colonnes = {}\n\
              taille_icones_grille = {}\n\
              barre_tri = {}\n\

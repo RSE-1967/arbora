@@ -99,6 +99,13 @@
     <display_length compare="ge">720</display_length>
   </requires>
   <releases>
+    <release version="1.17.0" date="2026-12-15">
+      <description>
+        <p>Arbora has its own text editor for notes, Markdown and code. It reads and saves UTF-8, UTF-16, ISO-8859-1 and Windows-1252, with Linux or Windows line endings, and has find and replace.</p>
+        <p>For Markdown, a formatting bar, a live preview and an interactive help that applies the syntax to the selected text.</p>
+        <p>In the preferences, text files can open in the Arbora editor or in the system application.</p>
+      </description>
+    </release>
     <release version="1.16.0" date="2026-12-15">
       <description>
         <p>Double-clicking a file is more reliable: Arbora follows the double-click speed of the system, checks that the application really started and, if no application is set for the file type, asks which one to use and can remember it.</p>

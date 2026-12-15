@@ -311,6 +311,39 @@ Les applications proposées sont lues dans les mêmes fichiers que GNOME (raccou
 modifie le même réglage que GNOME. Le terminal est celui de
 `~/.config/xdg-terminals.list`, sinon le premier trouvé (Ghostty, Ptyxis, Console…).
 
+
+### Éditeur de texte
+
+Arbora a son propre éditeur de texte, pour les notes, le Markdown, le code et les
+fichiers de configuration. Clic droit sur un fichier texte, puis « Modifier dans
+Arbora ». Pour que le double clic l'utilise, choisissez « Éditeur d'Arbora » dans
+Préférences, Fichiers texte, ou dans « Ouvrir avec » avec la case « Toujours utiliser »
+cochée. Choisir une autre application avec cette case revient à l'application du
+système.
+
+- Enregistrer : Ctrl+S. « Enregistrer sous… » donne un nouveau nom dans le même dossier.
+- Encodage à l'enregistrement : UTF-8, UTF-8 avec BOM, UTF-16 LE ou BE, ISO-8859-1,
+  Windows-1252. À l'ouverture, Arbora reconnaît l'encodage du fichier (y compris les
+  anciens fichiers Windows avec des accents) et le garde. Si un caractère n'existe pas
+  dans l'encodage choisi, Arbora prévient avant d'enregistrer et propose l'UTF-8.
+- Fins de ligne : LF (Linux, Mac), CRLF (Windows) ou CR, reconnues elles aussi.
+- Rechercher et remplacer : Ctrl+F, Entrée pour l'occurrence suivante, Maj+Entrée pour
+  la précédente, avec ou sans respect des majuscules.
+- Retour à la ligne automatique, ligne et colonne du curseur en bas.
+- Un fichier modifié par un autre programme est rechargé ; si vous avez aussi des
+  changements, Arbora demande lequel garder. Fermer la fenêtre ou Arbora avec des
+  changements non enregistrés demande aussi.
+
+Le fichier est réécrit sur place : il garde ses étiquettes et ses droits. Les fichiers
+de plus de 2 Mo et les fichiers binaires restent pour les applications du système.
+
+Pour le Markdown, une barre propose Titre, Sous-titre, Gras, Italique, Lien, Liste,
+Numéros, Case, Citation, Code et Tableau. Chaque bouton s'applique au texte
+sélectionné, et un deuxième clic enlève la mise en forme. Sans sélection, il insère un
+exemple déjà sélectionné, prêt à être remplacé. Raccourcis : Ctrl+B (gras), Ctrl+I
+(italique), Ctrl+K (lien). À droite, « Aperçu » montre le résultat en direct, et
+« Aide Markdown » liste toute la syntaxe avec un exemple : un clic sur une ligne
+l'applique au texte.
 ### Copier, couper, confirmer
 
 Un élément copié (Ctrl+C) reçoit une pastille de copie sur son icône. Un élément coupé

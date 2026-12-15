@@ -381,6 +381,235 @@ pub fn plain(inl: &Inline) -> String {
     inl.iter().map(|s| s.text.as_str()).collect()
 }
 
+// ---------------------------------------------------------------- aide à la saisie
+
+/// Mises en forme proposées par l'éditeur (barre d'outils et aide Markdown)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MdAction {
+    Bold,
+    Italic,
+    Strike,
+    Code,
+    Link,
+    Image,
+    H1,
+    H2,
+    H3,
+    Bullet,
+    Numbered,
+    Task,
+    Quote,
+    CodeBlock,
+    Table,
+    Rule,
+}
+
+impl MdAction {
+    pub const ALL: [MdAction; 16] = [
+        MdAction::H1,
+        MdAction::H2,
+        MdAction::H3,
+        MdAction::Bold,
+        MdAction::Italic,
+        MdAction::Strike,
+        MdAction::Code,
+        MdAction::Link,
+        MdAction::Image,
+        MdAction::Bullet,
+        MdAction::Numbered,
+        MdAction::Task,
+        MdAction::Quote,
+        MdAction::CodeBlock,
+        MdAction::Table,
+        MdAction::Rule,
+    ];
+
+    /// Nom, exemple de syntaxe et explication pour l'aide
+    pub fn help(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            MdAction::H1 => (t!("Titre"), "# Titre", t!("Titre principal du document")),
+            MdAction::H2 => (t!("Sous-titre"), "## Sous-titre", t!("Section")),
+            MdAction::H3 => (t!("Intertitre"), "### Intertitre", t!("Sous-section")),
+            MdAction::Bold => (t!("Gras"), "**texte**", t!("Ctrl+B")),
+            MdAction::Italic => (t!("Italique"), "*texte*", t!("Ctrl+I")),
+            MdAction::Strike => (t!("Barré"), "~~texte~~", ""),
+            MdAction::Code => (t!("Code"), "`code`", t!("Nom de fichier, commande")),
+            MdAction::Link => (t!("Lien"), "[texte](https://…)", t!("Ctrl+K")),
+            MdAction::Image => (t!("Image"), "![description](image.png)", t!("Chemin relatif au fichier")),
+            MdAction::Bullet => (t!("Liste à puces"), "- élément", t!("Deux espaces devant : sous-liste")),
+            MdAction::Numbered => (t!("Liste numérotée"), "1. élément", ""),
+            MdAction::Task => (t!("Case à cocher"), "- [ ] à faire", t!("[x] : cochée")),
+            MdAction::Quote => (t!("Citation"), "> texte", ""),
+            MdAction::CodeBlock => (t!("Bloc de code"), "```", t!("Le texte garde sa mise en page")),
+            MdAction::Table => (t!("Tableau"), "| A | B |", t!("Colonnes séparées par |")),
+            MdAction::Rule => (t!("Trait de séparation"), "---", ""),
+        }
+    }
+}
+
+/// Applique une mise en forme au texte. `sel` : sélection en caractères (début, fin).
+/// Rend la nouvelle sélection. Une deuxième application enlève la mise en forme
+/// (gras, italique, titres, listes, citation).
+pub fn apply(text: &mut String, sel: (usize, usize), action: MdAction) -> (usize, usize) {
+    let mut chars: Vec<char> = text.chars().collect();
+    let (a, b) = (sel.0.min(sel.1).min(chars.len()), sel.0.max(sel.1).min(chars.len()));
+    let s = |v: &[char]| v.iter().collect::<String>();
+    let result = match action {
+        MdAction::Bold => wrap(&mut chars, a, b, "**", t!("texte en gras")),
+        MdAction::Italic => wrap(&mut chars, a, b, "*", t!("texte en italique")),
+        MdAction::Strike => wrap(&mut chars, a, b, "~~", t!("texte barré")),
+        MdAction::Code => wrap(&mut chars, a, b, "`", t!("code")),
+        MdAction::Link | MdAction::Image => {
+            let label = if a == b { if action == MdAction::Link { t!("texte du lien").to_string() } else { t!("description").to_string() } } else { s(&chars[a..b]) };
+            let (open, url) = if action == MdAction::Link { ("[", "https://") } else { ("![", "image.png") };
+            let ins = format!("{open}{label}]({url})");
+            let start_url = a + open.chars().count() + label.chars().count() + 2;
+            chars.splice(a..b, ins.chars());
+            // Lien : l'adresse est à taper ; image : la description
+            if action == MdAction::Link {
+                (start_url, start_url + url.chars().count())
+            } else {
+                (a + 2, a + 2 + label.chars().count())
+            }
+        }
+        MdAction::H1 => prefix_lines(&mut chars, a, b, "# ", true),
+        MdAction::H2 => prefix_lines(&mut chars, a, b, "## ", true),
+        MdAction::H3 => prefix_lines(&mut chars, a, b, "### ", true),
+        MdAction::Bullet => prefix_lines(&mut chars, a, b, "- ", false),
+        MdAction::Numbered => prefix_lines(&mut chars, a, b, "1. ", false),
+        MdAction::Task => prefix_lines(&mut chars, a, b, "- [ ] ", false),
+        MdAction::Quote => prefix_lines(&mut chars, a, b, "> ", false),
+        MdAction::CodeBlock => {
+            let body = if a == b { t!("code").to_string() } else { s(&chars[a..b]) };
+            let lead = block_lead(&chars, a);
+            let ins = format!("{lead}```\n{body}\n```\n");
+            let start = a + lead.chars().count() + 4;
+            chars.splice(a..b, ins.chars());
+            (start, start + body.chars().count())
+        }
+        MdAction::Table => {
+            let lead = block_lead(&chars, b);
+            let (c1, c2, cell) = (t!("Colonne 1"), t!("Colonne 2"), t!("texte"));
+            let ins = format!("{lead}| {c1} | {c2} |\n| --- | --- |\n| {cell} | {cell} |\n");
+            let start = b + lead.chars().count() + 2;
+            chars.splice(b..b, ins.chars());
+            (start, start + c1.chars().count())
+        }
+        MdAction::Rule => {
+            let lead = block_lead(&chars, b);
+            let ins = format!("{lead}---\n");
+            chars.splice(b..b, ins.chars());
+            let end = b + ins.chars().count();
+            (end, end)
+        }
+    };
+    *text = chars.into_iter().collect();
+    result
+}
+
+/// Ce qu'il faut ajouter devant un bloc pour qu'il commence après une ligne vide
+fn block_lead(chars: &[char], at: usize) -> &'static str {
+    if at == 0 {
+        ""
+    } else if chars[..at].ends_with(&['\n', '\n']) {
+        ""
+    } else if chars[at - 1] == '\n' {
+        "\n"
+    } else {
+        "\n\n"
+    }
+}
+
+/// Entoure la sélection de `mark` ; si elle l'est déjà, enlève les marques
+fn wrap(chars: &mut Vec<char>, a: usize, b: usize, mark: &str, placeholder: &str) -> (usize, usize) {
+    let m: Vec<char> = mark.chars().collect();
+    let n = m.len();
+    // Déjà entouré : on enlève (deuxième clic sur « Gras »)
+    if a >= n && b + n <= chars.len() && chars[a - n..a] == m[..] && chars[b..b + n] == m[..] {
+        chars.drain(b..b + n);
+        chars.drain(a - n..a);
+        return (a - n, b - n);
+    }
+    // Espaces autour de la sélection laissés dehors (« **mot** » et pas « **mot **»)
+    let (mut a2, mut b2) = (a, b);
+    while a2 < b2 && chars[a2].is_whitespace() {
+        a2 += 1;
+    }
+    while b2 > a2 && chars[b2 - 1].is_whitespace() {
+        b2 -= 1;
+    }
+    if a2 == b2 {
+        let p: Vec<char> = placeholder.chars().collect();
+        let ins: Vec<char> = m.iter().chain(p.iter()).chain(m.iter()).copied().collect();
+        chars.splice(a2..a2, ins);
+        return (a2 + n, a2 + n + p.len());
+    }
+    chars.splice(b2..b2, m.iter().copied());
+    chars.splice(a2..a2, m.iter().copied());
+    (a2 + n, b2 + n)
+}
+
+/// Préfixe de titre ou de liste déjà présent au début de la ligne
+fn line_prefix(line: &[char]) -> usize {
+    let s: String = line.iter().collect();
+    let hashes = s.chars().take_while(|c| *c == '#').count();
+    if hashes > 0 && hashes <= 6 && s[hashes..].starts_with(' ') {
+        return hashes + 1;
+    }
+    for p in ["- [ ] ", "- [x] ", "- [X] ", "- ", "* ", "+ ", "> "] {
+        if s.starts_with(p) {
+            return p.chars().count();
+        }
+    }
+    let digits = s.chars().take_while(|c| c.is_ascii_digit()).count();
+    if digits > 0 && (s[digits..].starts_with(". ") || s[digits..].starts_with(") ")) {
+        return digits + 2;
+    }
+    0
+}
+
+/// Ajoute `prefix` au début de chaque ligne touchée par la sélection, ou l'enlève si
+/// toutes l'ont déjà. Les listes numérotées comptent 1, 2, 3… ; un titre remplace un
+/// autre préfixe.
+fn prefix_lines(chars: &mut Vec<char>, a: usize, b: usize, prefix: &str, replace: bool) -> (usize, usize) {
+    let start = chars[..a].iter().rposition(|c| *c == '\n').map_or(0, |p| p + 1);
+    let end = chars[b..].iter().position(|c| *c == '\n').map_or(chars.len(), |p| p + b);
+    let block: String = chars[start..end].iter().collect();
+    let lines: Vec<&str> = block.split('\n').collect();
+    let numbered = prefix == "1. ";
+    let has = |l: &str, i: usize| {
+        if numbered {
+            l.starts_with(&format!("{}. ", i + 1))
+        } else {
+            l.starts_with(prefix)
+        }
+    };
+    let all = lines.iter().enumerate().all(|(i, l)| l.trim().is_empty() || has(l, i));
+    let mut out = Vec::new();
+    let mut n = 0;
+    for l in lines {
+        if l.trim().is_empty() {
+            out.push(l.to_string());
+            continue;
+        }
+        let lc: Vec<char> = l.chars().collect();
+        if all {
+            let p = line_prefix(&lc);
+            out.push(lc[p..].iter().collect());
+        } else {
+            let p = if replace || line_prefix(&lc) > 0 { line_prefix(&lc) } else { 0 };
+            let rest: String = lc[p..].iter().collect();
+            n += 1;
+            let pre = if numbered { format!("{n}. ") } else { prefix.to_string() };
+            out.push(format!("{pre}{rest}"));
+        }
+    }
+    let new: String = out.join("\n");
+    let len = new.chars().count();
+    chars.splice(start..end, new.chars());
+    (start, start + len)
+}
+
 // ---------------------------------------------------------------- rendu
 
 mod render {
@@ -563,6 +792,63 @@ mod tests {
         assert_eq!(b[8], Block::Rule);
         assert!(matches!(&b[9], Block::Heading(2, t) if plain(t) == "Sous-titre"));
         assert_eq!(b.len(), 10);
+    }
+
+    #[test]
+    fn aide_a_la_saisie() {
+        let mut t = String::from("Un mot ici");
+        // Gras sur « mot », puis une deuxième fois : enlevé
+        let sel = apply(&mut t, (3, 6), MdAction::Bold);
+        assert_eq!(t, "Un **mot** ici");
+        assert_eq!(sel, (5, 8));
+        let sel = apply(&mut t, sel, MdAction::Bold);
+        assert_eq!(t, "Un mot ici");
+        assert_eq!(sel, (3, 6));
+        // Sans sélection : texte d'exemple sélectionné
+        let mut t = String::new();
+        let sel = apply(&mut t, (0, 0), MdAction::Italic);
+        assert_eq!(t, "*texte en italique*");
+        assert_eq!(sel, (1, 18));
+        // Espaces laissés dehors
+        let mut t = String::from("a mot b");
+        apply(&mut t, (1, 6), MdAction::Bold);
+        assert_eq!(t, "a **mot** b");
+        // Lien : l'adresse est sélectionnée
+        let mut t = String::from("voir site");
+        let sel = apply(&mut t, (5, 9), MdAction::Link);
+        assert_eq!(t, "voir [site](https://)");
+        assert_eq!(t.chars().skip(sel.0).take(sel.1 - sel.0).collect::<String>(), "https://");
+        // Titres : ajout, remplacement, retrait
+        let mut t = String::from("Intro\nTitre\nfin");
+        apply(&mut t, (8, 8), MdAction::H2);
+        assert_eq!(t, "Intro\n## Titre\nfin");
+        apply(&mut t, (8, 8), MdAction::H1);
+        assert_eq!(t, "Intro\n# Titre\nfin");
+        apply(&mut t, (8, 8), MdAction::H1);
+        assert_eq!(t, "Intro\nTitre\nfin");
+        // Liste numérotée sur trois lignes, puis retrait
+        let mut t = String::from("un\ndeux\ntrois");
+        let sel = apply(&mut t, (0, 12), MdAction::Numbered);
+        assert_eq!(t, "1. un\n2. deux\n3. trois");
+        apply(&mut t, sel, MdAction::Numbered);
+        assert_eq!(t, "un\ndeux\ntrois");
+        // Liste à puces sur une liste numérotée : les numéros sont remplacés
+        let mut t = String::from("1. un\n2. deux");
+        apply(&mut t, (0, 8), MdAction::Bullet);
+        assert_eq!(t, "- un\n- deux");
+        // Blocs : précédés d'une ligne vide
+        let mut t = String::from("texte");
+        apply(&mut t, (5, 5), MdAction::Table);
+        assert!(t.starts_with("texte\n\n| Colonne 1 | Colonne 2 |\n| --- | --- |\n"));
+        assert!(matches!(parse(&t)[1], Block::Table(_, _)));
+        let mut t = String::from("ligne\n");
+        let sel = apply(&mut t, (6, 6), MdAction::CodeBlock);
+        assert_eq!(t, "ligne\n\n```\ncode\n```\n");
+        assert_eq!(t.chars().skip(sel.0).take(sel.1 - sel.0).collect::<String>(), "code");
+        // Sélection hors limites : bornée, pas de panique
+        let mut t = String::from("abc");
+        apply(&mut t, (10, 2), MdAction::Quote);
+        assert_eq!(t, "> abc");
     }
 
     #[test]

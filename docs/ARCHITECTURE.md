@@ -121,7 +121,9 @@ bouton Annuler lève un drapeau atomique que la copie vérifie à chaque mégaoc
 | `natural.rs` | tri naturel et clé de recherche sans accents | oui |
 | `kinds.rs` | types de fichiers d'après l'extension | |
 | `preview.rs` | construction et affichage des aperçus | |
-| `markdown.rs` | aperçu Markdown : analyse en blocs et en morceaux mis en forme, rendu egui | oui |
+| `markdown.rs` | Markdown : analyse, rendu egui, mises en forme de l'éditeur (`apply`) | oui |
+| `textenc.rs` | encodages des fichiers texte : reconnaissance et conversion | oui |
+| `app/editor_ui.rs` | éditeur de texte : fenêtres, enregistrement, recherche, aide Markdown | oui |
 | `office_parse.rs` | analyse des .docx et .xlsx (XML lu à la main) | oui |
 | `odf.rs` | analyse des .odt, .ods, .odp vers les mêmes modèles | oui |
 | `legacy.rs` | anciens .doc et .xls : conteneur OLE2, texte Word, classeur Excel (BIFF8) | oui |
@@ -326,6 +328,38 @@ système : clé `org.gnome.desktop.peripherals.mouse double-click` (400 ms par d
 fichier) : `gio launch` et mimeapps.list le traitent comme une application.
 « Afficher toutes les applications » (Windows) lit `HKCR\Applications` et les deux
 `App Paths` avec `reg query /s` (`winassoc::all_apps`, analyse testée sous Linux).
+
+### Éditeur de texte
+
+Chaque document ouvert est un `Editor` (app/editor_ui.rs) dessiné dans une
+`egui::Window` dans la fenêtre d'Arbora ; `editors_ui` les parcourt à chaque image.
+La zone de texte est un `TextEdit` multiligne avec un `layouter` (largeur infinie sans
+retour à la ligne). Pendant la saisie, `editor_focus` coupe les raccourcis du
+gestionnaire (`handle_keys`) ; les raccourcis de l'éditeur (Ctrl+S, F, B, I, K) sont
+pris avec `consume_shortcut` avant le `TextEdit`. La sélection se lit et s'écrit par
+`TextEdit::load_state` et `store_state` (`CCursorRange`, en caractères).
+
+Lecture (`textenc::decode`) : BOM UTF-8 ou UTF-16, UTF-16 sans BOM deviné par les
+octets nuls d'un même côté, UTF-8 valide, sinon Windows-1252 ; fins de ligne
+majoritaires, ramenées à LF pour l'édition. Écriture (`textenc::encode`) : l'encodage
+et les fins de ligne choisis, avec le nombre de caractères impossibles (remplacés par
+« ? » après confirmation). `fs::write` sur place, pas de fichier temporaire renommé :
+le fichier garde ses attributs étendus (étiquettes) et son inode (kDrive).
+
+Toutes les 2 s, la date du fichier est comparée : rechargé s'il n'y a pas de
+changements, sinon question. La fermeture d'Arbora avec des documents modifiés est
+annulée (`ViewportCommand::CancelClose`) et `quit_ui` pose la question.
+
+`markdown::apply` (testée) fait les mises en forme : entourer la sélection (en
+laissant les espaces dehors, ou en enlevant les marques si elles y sont déjà),
+préfixer les lignes (titres qui se remplacent, listes numérotées 1, 2, 3, retrait si
+toutes les lignes l'ont déjà), insérer des blocs précédés d'une ligne vide. L'aperçu
+en direct garde le résultat de `markdown::parse` tant que `version` ne change pas.
+
+Réglage `editeur_texte` (« systeme » par défaut, ou « arbora ») : `open_file` passe
+alors les fichiers texte (`editor_ui::editable` : types Text et Code de `kinds`, plus
+csv, srt…) à l'éditeur. Dans « Ouvrir avec », l'éditeur est une application de plus
+(`ARBORA_EDITOR`).
 
 ### Aperçu Markdown
 

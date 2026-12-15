@@ -42,6 +42,7 @@ mod sharepoint;
 mod search;
 mod sorting;
 mod tags;
+mod textenc;
 mod theme;
 mod thumbcache;
 mod thumbs;

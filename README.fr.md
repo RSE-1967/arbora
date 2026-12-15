@@ -55,6 +55,7 @@ Windows, il suit les codes de Windows 11. Anciennement RSE-FS.
 | **Archives** | Extraire et compresser en ZIP, tar.gz, tar.xz, tar.zst et 7z. |
 | **Réseau** | Serveurs SMB, SFTP, FTP, WebDAV et NFS, mots de passe dans le trousseau du système. |
 | **SharePoint** | Un site SharePoint de Microsoft 365 s'ouvre comme un dossier ordinaire, en lecture et écriture (Linux, avec rclone). |
+| **Éditeur de texte** | Éditeur intégré pour le texte, le Markdown et le code : encodages UTF-8, UTF-16, ISO-8859-1 et Windows-1252, fins de ligne Linux ou Windows, rechercher et remplacer. Pour le Markdown, barre de mise en forme, aperçu en direct et aide interactive. Au choix, ou l'éditeur du système. |
 | **Cryptomator** | Un double clic sur un coffre Cryptomator demande le mot de passe et ouvre le contenu déchiffré ; un clic sur le cadenas le verrouille. Linux et Windows ; Arbora installe lui-même l'outil officiel Cryptomator CLI. |
 | **Bien intégré** | Suit les réglages de GNOME en direct (thème, fichiers cachés, tri, clic), partage la corbeille et les signets avec Nautilus, peut le remplacer comme gestionnaire par défaut. |
 | **Langues** | Français, anglais, allemand et italien, selon la langue du système. |
