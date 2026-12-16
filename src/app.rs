@@ -145,6 +145,10 @@ struct Conflicts {
     /// Conflit pour lequel `name` a été préparé
     name_for: Option<usize>,
     focus: bool,
+    /// Descriptions des deux éléments (lues une fois par conflit, pas à chaque image :
+    /// compter le contenu d'un gros dossier 60 fois par seconde figeait la fenêtre)
+    /// : (conflit, fusion, l'existant est un dossier, existant, nouveau)
+    info: Option<(usize, bool, bool, String, String)>,
 }
 
 /// Réponse à un conflit de noms
@@ -394,6 +398,8 @@ enum Action {
     SortReset,
     /// Ordre des noms : Explorateur de Windows (true) ou GNOME Fichiers (false)
     NameOrder(bool),
+    /// Dossiers toujours en tête et par nom (oui / non)
+    DirsByName(bool),
     StartRename(PathBuf),
     Trash(PathBuf),
     NewFile(NewKind),
@@ -1096,6 +1102,7 @@ impl FileManager {
         };
         // Ordre des noms (GNOME Fichiers ou Explorateur de Windows), avant le premier tri
         crate::natural::set_windows_order(s.settings.windows_names());
+        crate::sorting::set_dirs_by_name(s.settings.dirs_by_name);
         s.show_preview = s.settings.show_preview;
         if let Some(c) = SortChain::parse(&s.settings.sort) {
             s.sort = c;
@@ -3156,12 +3163,34 @@ impl FileManager {
             return;
         }
         let old = std::mem::replace(&mut self.current, path);
+        self.reuse_columns(&old);
         // La vue des résultats n'entre pas dans l'historique : son dossier de départ y est déjà
         if !search::is_search_path(&old) {
             self.back.push(old);
         }
         self.forward.clear();
         self.after_move();
+    }
+
+    /// Vue en colonnes : rien n'est relu avant d'être affiché quand on se déplace
+    /// dans l'arbre. Le dossier quitté devient une colonne de gauche avec le contenu
+    /// déjà en mémoire ; le dossier atteint, s'il était une colonne de gauche,
+    /// reprend le sien. Les deux sont relus ensuite en arrière-plan, sans effacer
+    /// l'affichage. Avant, la colonne cliquée restait vide le temps de la relecture
+    /// (longue sur un dossier synchronisé), et le clic semblait ne rien faire.
+    fn reuse_columns(&mut self, old: &Path) {
+        if self.view != ViewMode::Columns || matches_virtual(old) || matches_virtual(&self.current) {
+            return;
+        }
+        let prev = std::mem::take(&mut self.entries);
+        if let Some(v) = self.col_cache.remove(&self.current) {
+            self.entries = v;
+            self.soft_reload = true;
+        }
+        // Gardé seulement si le dossier quitté reste affiché (on est descendu)
+        if !prev.is_empty() && self.current.starts_with(old) {
+            self.col_cache.insert(old.to_path_buf(), prev);
+        }
     }
 
     /// Change de vue. La vue en colonnes repart de l'arbre du dossier affiché et
@@ -3208,6 +3237,7 @@ impl FileManager {
     fn go_back(&mut self) {
         if let Some(p) = self.back.pop() {
             let old = std::mem::replace(&mut self.current, p);
+            self.reuse_columns(&old);
             if !search::is_search_path(&old) {
                 self.forward.push(old.clone());
             }
@@ -3219,6 +3249,7 @@ impl FileManager {
     fn go_forward(&mut self) {
         if let Some(p) = self.forward.pop() {
             let old = std::mem::replace(&mut self.current, p);
+            self.reuse_columns(&old);
             self.back.push(old);
             self.after_move();
         }
@@ -3479,6 +3510,7 @@ impl FileManager {
                 all: false,
                 name: String::new(),
                 name_for: None,
+                info: None,
                 focus: true,
             });
         }
@@ -3920,6 +3952,17 @@ impl FileManager {
                 let g = self.gs.clone();
                 self.sort = nautilus_sort(&g);
                 self.settings.sort.clear();
+                crate::sorting::set_dirs_by_name(false);
+                self.settings.dirs_by_name = false;
+                self.save_settings();
+                self.sort_entries();
+                for v in self.col_cache.values_mut() {
+                    sort_list(v, &self.sort, self.gs.dirs_first);
+                }
+            }
+            Action::DirsByName(on) => {
+                crate::sorting::set_dirs_by_name(on);
+                self.settings.dirs_by_name = on;
                 self.save_settings();
                 self.sort_entries();
                 for v in self.col_cache.values_mut() {
@@ -4842,8 +4885,35 @@ impl FileManager {
                 } else {
                     (t!("Tri de GNOME Fichiers"), t!("Revenir au tri choisi dans GNOME Fichiers"))
                 };
-                if ui.selectable_label(self.settings.sort.is_empty(), reset).on_hover_text(reset_tip).clicked() {
+                if ui.selectable_label(self.settings.sort.is_empty() && !self.settings.dirs_by_name, reset).on_hover_text(reset_tip).clicked() {
                     actions.push(Action::SortReset);
+                    ui.close_menu();
+                }
+                // Dossiers toujours par nom, fichiers selon le tri choisi
+                let by_name = crate::sorting::dirs_by_name();
+                if ui
+                    .selectable_label(by_name, t!("Dossiers toujours par nom"))
+                    .on_hover_text(t!("Les dossiers restent en tête, de A à Z ; seuls les fichiers suivent le tri choisi"))
+                    .clicked()
+                {
+                    actions.push(Action::DirsByName(!by_name));
+                    ui.close_menu();
+                }
+                if ui
+                    .button(t!("Dossiers par nom, fichiers récents en haut"))
+                    .on_hover_text(t!("Les dossiers de A à Z, puis les fichiers du plus récent au plus ancien"))
+                    .clicked()
+                {
+                    if !by_name {
+                        actions.push(Action::DirsByName(true));
+                    }
+                    if chain.levels() != SortChain::single(SortBy::Modified).levels() {
+                        if chain.primary().by == SortBy::Modified {
+                            // Date déjà premier critère : on remet la chaîne à « date ↓ »
+                            actions.push(Action::SortBy(SortBy::Name));
+                        }
+                        actions.push(Action::SortBy(SortBy::Modified));
+                    }
                     ui.close_menu();
                 }
                 // Ordre des noms : GNOME Fichiers ou Explorateur de Windows
@@ -6286,30 +6356,36 @@ impl FileManager {
             c.focus = false;
         }
         let left = c.items.iter().filter(|(_, d)| d.is_none()).count();
-        let merge = src.is_dir() && existing.is_dir();
+        if c.info.as_ref().map(|x| x.0) != Some(i) {
+            let describe = |p: &Path| -> String {
+                match fs::metadata(p) {
+                    Ok(m) if m.is_dir() => match fs_ops::count_children(p, true) {
+                        Some(n) => tf!("Dossier, {} éléments, modifié le {}", n, fs_ops::format_time(m.modified().ok())),
+                        None => tf!("Dossier, modifié le {}", fs_ops::format_time(m.modified().ok())),
+                    },
+                    Ok(m) => tf!("{}, modifié le {}", fs_ops::human_size(m.len()), fs_ops::format_time(m.modified().ok())),
+                    Err(_) => String::new(),
+                }
+            };
+            let existing_dir = existing.is_dir();
+            c.info = Some((i, src.is_dir() && existing_dir, existing_dir, describe(&existing), describe(&src)));
+        }
+        let (merge, existing_dir, old_info, new_info) = match &c.info {
+            Some((_, m, e, o, n)) => (*m, *e, o.clone(), n.clone()),
+            None => (false, false, String::new(), String::new()),
+        };
         let short = short_middle(&name, 40);
         let heading = if merge { tf!("Fusionner le dossier « {} » ?", short) } else { tf!("Remplacer « {} » ?", short) };
         let where_ = name_of(&c.dir);
         let body = if merge {
             tf!("Un dossier du même nom existe déjà dans « {} ». Les éléments copiés y sont ajoutés, les fichiers du même nom sont remplacés.", where_)
-        } else if existing.is_dir() {
+        } else if existing_dir {
             tf!("Un dossier du même nom existe déjà dans « {} ». Le remplacer le met à la corbeille.", where_)
         } else {
             tf!("Un fichier du même nom existe déjà dans « {} ». Le remplacer le met à la corbeille.", where_)
         };
         let replace_label = if merge { t!("Fusionner") } else { t!("Remplacer") };
         let replace_look = if merge { dialog::Look::Suggested } else { dialog::Look::Destructive };
-        let describe = |p: &Path| -> String {
-            match fs::metadata(p) {
-                Ok(m) if m.is_dir() => match fs_ops::count_children(p, true) {
-                    Some(n) => tf!("Dossier, {} éléments, modifié le {}", n, fs_ops::format_time(m.modified().ok())),
-                    None => tf!("Dossier, modifié le {}", fs_ops::format_time(m.modified().ok())),
-                },
-                Ok(m) => tf!("{}, modifié le {}", fs_ops::human_size(m.len()), fs_ops::format_time(m.modified().ok())),
-                Err(_) => String::new(),
-            }
-        };
-        let (old_info, new_info) = (describe(&existing), describe(&src));
         let mut all = c.all;
         let answer = dialog::alert(
             ctx,
@@ -7044,7 +7120,13 @@ impl FileManager {
         // 0,5 s) : un double clic un peu lent n'est plus pris pour deux clics simples
         if first || old.double_click_ms != g.double_click_ms {
             let ms = system_double_click_ms(&g).clamp(200, 1500);
-            ctx.options_mut(|o| o.input_options.max_double_click_delay = ms as f64 / 1000.0);
+            ctx.options_mut(|o| {
+                o.input_options.max_double_click_delay = ms as f64 / 1000.0;
+                // egui ne compte plus un clic tenu plus de 0,8 s : il devient un
+                // glisser, et un clic un peu lent ne faisait rien. Le glisser
+                // démarre toujours dès que la souris bouge.
+                o.input_options.max_click_duration = 2.0;
+            });
         }
         self.thumbs.enabled = g.thumbnails != gnome::ThumbPolicy::Never;
         if old.remember_recent != g.remember_recent {
@@ -8805,10 +8887,8 @@ fn nautilus_sort(g: &gnome::GnomeSettings) -> SortChain {
 /// Tri commun à la vue et aux colonnes : dossiers d'abord si demandé, puis les
 /// critères dans l'ordre
 fn sort_list(v: &mut [Entry], chain: &SortChain, dirs_first: bool) {
-    v.sort_unstable_by(|a, b| {
-        let dirs = if dirs_first { b.is_dir.cmp(&a.is_dir) } else { std::cmp::Ordering::Equal };
-        dirs.then_with(|| chain.compare(a, b))
-    });
+    // Dossiers d'abord (ou toujours par nom, voir sorting::compare_items)
+    v.sort_unstable_by(|a, b| crate::sorting::compare_items(chain, a, b, dirs_first));
 }
 
 /// Vue au démarrage : colonnes si choisies dans Arbora, sinon grille ou liste

@@ -18,8 +18,13 @@ pub(super) const EDIT_LIMIT: u64 = 2 * 1024 * 1024;
 /// Volet de droite d'un document Markdown
 #[derive(Clone, Copy, PartialEq)]
 enum Side {
+    /// Texte seul
     None,
+    /// Texte et aperçu côte à côte
     Preview,
+    /// Aperçu seul (lecture)
+    Full,
+    /// Texte et aide Markdown
     Help,
 }
 
@@ -56,6 +61,10 @@ pub(super) struct Editor {
     markdown: bool,
     side: Side,
     md_cache: Option<(u64, Vec<markdown::Block>)>,
+    /// Numéros de ligne affichés
+    numbers: bool,
+    /// (version, caractères, lignes) : comptés une fois par changement, pas à chaque image
+    stats: (u64, usize, usize),
     find: Option<FindBar>,
     /// « Enregistrer sous » : nouveau nom dans le même dossier
     save_as: Option<String>,
@@ -211,6 +220,8 @@ impl FileManager {
             markdown,
             side: if markdown { Side::Preview } else { Side::None },
             md_cache: None,
+            numbers: true,
+            stats: (u64::MAX, 0, 1),
             find: None,
             save_as: None,
             confirm: None,
@@ -326,9 +337,9 @@ impl FileManager {
         let mut win_open = true;
         let mut win = egui::Window::new(title)
             .id(egui::Id::new(("editeur", ed.id)))
-            .default_size([760.0, 520.0])
-            .min_width(420.0)
-            .min_height(240.0)
+            .default_size([900.0, 600.0])
+            .min_width(480.0)
+            .min_height(280.0)
             .resizable(true)
             .collapsible(true)
             .open(&mut win_open);
@@ -339,7 +350,7 @@ impl FileManager {
             if !ed.placed {
                 ed.placed = true;
                 // Les fenêtres suivantes se décalent un peu, pour rester visibles
-                win = win.current_pos(ctx.screen_rect().center() - vec2(380.0, 260.0) + vec2(24.0, 24.0) * ((ed.id % 6) as f32));
+                win = win.current_pos(ctx.screen_rect().center() - vec2(450.0, 300.0) + vec2(24.0, 24.0) * ((ed.id % 6) as f32));
             }
         }
         let mut do_close = false;
@@ -405,80 +416,116 @@ impl FileManager {
                 ui.add_space(4.0);
             }
 
-            // ---- Barre d'outils
-            ui.horizontal_wrapped(|ui| {
-                if ui.add_enabled(ed.dirty, egui::Button::new(t!("Enregistrer"))).on_hover_text(t!("Ctrl+S")).clicked() {
-                    save = true;
-                }
-                if ui.button(t!("Enregistrer sous…")).clicked() {
-                    ed.save_as = Some(ed.name());
-                }
-                ui.separator();
-                // Encodage et fins de ligne utilisés au prochain enregistrement
-                let before = (ed.enc, ed.eol);
-                egui::ComboBox::from_id_salt(("enc", ed.id)).selected_text(ed.enc.label()).width(120.0).show_ui(ui, |ui| {
-                    for e in Encoding::ALL {
-                        ui.selectable_value(&mut ed.enc, e, e.label());
-                    }
-                })
-                .response
-                .on_hover_text(t!("Encodage à l'enregistrement"));
-                egui::ComboBox::from_id_salt(("eol", ed.id)).selected_text(ed.eol.label()).width(70.0).show_ui(ui, |ui| {
-                    for e in Eol::ALL {
-                        let tip = match e {
-                            Eol::Lf => t!("Linux, Mac"),
-                            Eol::CrLf => t!("Windows"),
-                            Eol::Cr => t!("ancien Mac"),
-                        };
-                        ui.selectable_value(&mut ed.eol, e, e.label()).on_hover_text(tip);
-                    }
-                })
-                .response
-                .on_hover_text(t!("Fins de ligne"));
-                if (ed.enc, ed.eol) != before {
-                    ed.dirty = true;
-                }
-                ui.separator();
-                ui.toggle_value(&mut ed.wrap, t!("Retour à la ligne"));
-                if ui.button(t!("Rechercher")).on_hover_text(t!("Ctrl+F")).clicked() {
-                    ed.find = Some(FindBar { query: String::new(), replace: String::new(), case: false, msg: None, focus: true });
-                }
-                if ed.markdown {
-                    ui.separator();
-                    if ui.selectable_label(ed.side == Side::Preview, t!("Aperçu")).clicked() {
-                        ed.side = if ed.side == Side::Preview { Side::None } else { Side::Preview };
-                    }
-                    if ui.selectable_label(ed.side == Side::Help, t!("Aide Markdown")).clicked() {
-                        ed.side = if ed.side == Side::Help { Side::None } else { Side::Help };
-                    }
-                }
-            });
-
-            // ---- Mise en forme Markdown en un clic
-            if ed.markdown {
+            // ---- Barre d'outils : fichier, format du fichier, affichage, mise en forme
+            let faint = ui.visuals().faint_bg_color;
+            egui::Frame::none().fill(faint).rounding(8.0).inner_margin(egui::Margin::symmetric(8.0, 6.0)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
                 ui.horizontal_wrapped(|ui| {
-                    let b = |ui: &mut egui::Ui, label: RichText, tip: &str| ui.button(label).on_hover_text(tip).clicked();
-                    let acts = [
-                        (RichText::new(t!("Titre")).strong(), MdAction::H1),
-                        (RichText::new(t!("Sous-titre")), MdAction::H2),
-                        (RichText::new(t!("Gras")).strong(), MdAction::Bold),
-                        (RichText::new(t!("Italique")).italics(), MdAction::Italic),
-                        (RichText::new(t!("Lien")).underline(), MdAction::Link),
-                        (RichText::new(t!("Liste")), MdAction::Bullet),
-                        (RichText::new(t!("Numéros")), MdAction::Numbered),
-                        (RichText::new(t!("Case")), MdAction::Task),
-                        (RichText::new(t!("Citation")), MdAction::Quote),
-                        (RichText::new(t!("Code")).monospace(), MdAction::Code),
-                        (RichText::new(t!("Tableau")), MdAction::Table),
-                    ];
-                    for (label, act) in acts {
-                        let (_, syntax, _) = act.help();
-                        if b(ui, label, syntax) {
-                            md_action = Some(act);
-                        }
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    // Enregistrer : mis en avant tant qu'il y a des changements
+                    let accent = ui.visuals().selection.bg_fill;
+                    let mut save_btn = egui::Button::new(RichText::new(t!("Enregistrer")).strong());
+                    if ed.dirty {
+                        save_btn = save_btn.fill(accent);
+                    }
+                    if ui.add_enabled(ed.dirty, save_btn).on_hover_text(t!("Ctrl+S")).clicked() {
+                        save = true;
+                    }
+                    if ui.button(t!("Enregistrer sous…")).clicked() {
+                        ed.save_as = Some(ed.name());
+                    }
+                    ui.separator();
+                    // Encodage et fins de ligne utilisés au prochain enregistrement
+                    let before = (ed.enc, ed.eol);
+                    egui::ComboBox::from_id_salt(("enc", ed.id))
+                        .selected_text(ed.enc.label())
+                        .width(110.0)
+                        .show_ui(ui, |ui| {
+                            for e in Encoding::ALL {
+                                ui.selectable_value(&mut ed.enc, e, e.label());
+                            }
+                        })
+                        .response
+                        .on_hover_text(t!("Encodage à l'enregistrement"));
+                    egui::ComboBox::from_id_salt(("eol", ed.id))
+                        .selected_text(ed.eol.label())
+                        .width(64.0)
+                        .show_ui(ui, |ui| {
+                            for e in Eol::ALL {
+                                let tip = match e {
+                                    Eol::Lf => t!("Linux, Mac"),
+                                    Eol::CrLf => t!("Windows"),
+                                    Eol::Cr => t!("ancien Mac"),
+                                };
+                                ui.selectable_value(&mut ed.eol, e, e.label()).on_hover_text(tip);
+                            }
+                        })
+                        .response
+                        .on_hover_text(t!("Fins de ligne"));
+                    if (ed.enc, ed.eol) != before {
+                        ed.dirty = true;
+                    }
+                    ui.separator();
+                    ui.toggle_value(&mut ed.wrap, t!("Retour à la ligne"));
+                    ui.toggle_value(&mut ed.numbers, t!("Numéros de ligne"));
+                    if ui.button(t!("Rechercher")).on_hover_text(t!("Ctrl+F")).clicked() {
+                        ed.find = Some(FindBar { query: String::new(), replace: String::new(), case: false, msg: None, focus: true });
                     }
                 });
-            }
+                // Markdown : affichage (boutons groupés) puis mise en forme en un clic.
+                // Les boutons groupés sont dans une rangée non repliable : dans une
+                // rangée repliable, leur cadre recevait une largeur trop étroite et
+                // les libellés se coupaient lettre par lettre.
+                if ed.markdown {
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                        egui::Frame::none().fill(ui.visuals().extreme_bg_color).rounding(6.0).inner_margin(2.0).show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 2.0;
+                                for (mode, label) in [
+                                    (Side::None, t!("Texte")),
+                                    (Side::Preview, t!("Côte à côte")),
+                                    (Side::Full, t!("Aperçu")),
+                                    (Side::Help, t!("Aide Markdown")),
+                                ] {
+                                    if ui.selectable_label(ed.side == mode, label).clicked() {
+                                        ed.side = mode;
+                                    }
+                                }
+                            });
+                        });
+                    });
+                }
+                if ed.markdown && ed.side != Side::Full {
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        let acts = [
+                            (RichText::new(t!("Titre")).strong(), MdAction::H1),
+                            (RichText::new(t!("Sous-titre")), MdAction::H2),
+                            (RichText::new(t!("Gras")).strong(), MdAction::Bold),
+                            (RichText::new(t!("Italique")).italics(), MdAction::Italic),
+                            (RichText::new(t!("Lien")).underline(), MdAction::Link),
+                            (RichText::new(t!("Liste")), MdAction::Bullet),
+                            (RichText::new(t!("Numéros")), MdAction::Numbered),
+                            (RichText::new(t!("Case")), MdAction::Task),
+                            (RichText::new(t!("Citation")), MdAction::Quote),
+                            (RichText::new(t!("Code")).monospace(), MdAction::Code),
+                            (RichText::new(t!("Tableau")), MdAction::Table),
+                        ];
+                        for (label, act) in acts {
+                            let (_, syntax, _) = act.help();
+                            if ui.add(egui::Button::new(label.size(12.5)).frame(true)).on_hover_text(syntax).clicked() {
+                                md_action = Some(act);
+                            }
+                        }
+                    });
+                }
+            });
+            ui.add_space(4.0);
 
             // ---- Enregistrer sous : nouveau nom dans le même dossier
             if let Some(name) = ed.save_as.as_mut() {
@@ -590,15 +637,39 @@ impl FileManager {
                 apply(ed, act);
             }
 
-            // ---- Barre d'état (dessinée en bas, avant la zone de texte qui prend le reste)
-            let status_h = 22.0;
-            let body_h = (ui.available_height() - status_h).max(80.0);
+            // ---- Statistiques (caractères, lignes) recalculées seulement après un changement
+            if ed.stats.0 != ed.version {
+                let (mut chars, mut lines) = (0usize, 1usize);
+                for c in ed.text.chars() {
+                    chars += 1;
+                    if c == '\n' {
+                        lines += 1;
+                    }
+                }
+                ed.stats = (ed.version, chars, lines);
+            }
+
             let side = if ed.markdown { ed.side } else { Side::None };
             let mut help_click: Option<MdAction> = None;
+            let stroke = ui.visuals().widgets.noninteractive.bg_stroke;
+            // Texte : fond des champs de saisie ; aperçu et aide : fond « papier » de la fenêtre
+            let text_bg = ui.visuals().extreme_bg_color;
+            let paper_bg = ui.visuals().window_fill;
+            let weak = ui.visuals().weak_text_color();
+            let pane_title = |ui: &mut egui::Ui, title: &str| {
+                ui.label(RichText::new(title.to_uppercase()).small().strong().color(weak));
+                ui.add_space(2.0);
+            };
 
-            ui.allocate_ui(vec2(ui.available_width(), body_h), |ui| {
-                let show_text = |ui: &mut egui::Ui, ed: &mut Editor| {
-                    egui::ScrollArea::both().id_salt(("editeur_defil", ed.id)).auto_shrink([false, false]).show(ui, |ui| {
+            // Zone de texte avec numéros de ligne
+            let show_text = |ui: &mut egui::Ui, ed: &mut Editor| {
+                let font = egui::TextStyle::Monospace.resolve(ui.style());
+                let digits = (ed.stats.2.max(1).ilog10() + 1).max(2) as f32;
+                let gutter = if ed.numbers { ui.fonts(|f| f.glyph_width(&font, '0')) * digits + 16.0 } else { 4.0 };
+                egui::ScrollArea::both().id_salt(("editeur_defil", ed.id)).auto_shrink([false, false]).show(ui, |ui| {
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        ui.add_space(gutter);
                         let wrap = ed.wrap;
                         let mut layouter = |ui: &egui::Ui, s: &str, w: f32| {
                             let font = egui::TextStyle::Monospace.resolve(ui.style());
@@ -614,6 +685,29 @@ impl FileManager {
                             .desired_rows(20)
                             .layouter(&mut layouter)
                             .show(ui);
+                        // Numéros des lignes visibles seulement (les autres ne coûtent rien)
+                        if ed.numbers {
+                            let painter = ui.painter();
+                            let clip = ui.clip_rect();
+                            let x = out.galley_pos.x - 8.0;
+                            let (mut line, mut start) = (1usize, true);
+                            for row in &out.galley.rows {
+                                let y = out.galley_pos.y + row.rect.min.y;
+                                if y > clip.bottom() {
+                                    break;
+                                }
+                                if start && y + row.rect.height() >= clip.top() {
+                                    let c = if line == ed.pos.0 { ui.visuals().text_color() } else { weak };
+                                    painter.text(pos2(x, y), Align2::RIGHT_TOP, line.to_string(), font.clone(), c);
+                                }
+                                if row.ends_with_newline {
+                                    line += 1;
+                                    start = true;
+                                } else {
+                                    start = false;
+                                }
+                            }
+                        }
                         if out.response.changed() {
                             ed.changed();
                         }
@@ -621,64 +715,118 @@ impl FileManager {
                         if let Some(r) = out.cursor_range {
                             let i = r.primary.ccursor.index;
                             if i != ed.pos.2 {
-                                let before: Vec<char> = ed.text.chars().take(i).collect();
-                                let line = before.iter().filter(|c| **c == '\n').count() + 1;
-                                let col = before.iter().rev().take_while(|c| **c != '\n').count() + 1;
+                                let (mut line, mut col) = (1, 1);
+                                for c in ed.text.chars().take(i) {
+                                    if c == '\n' {
+                                        line += 1;
+                                        col = 1;
+                                    } else {
+                                        col += 1;
+                                    }
+                                }
                                 ed.pos = (line, col, i);
                             }
                         }
                     });
-                };
-                match side {
-                    Side::None => show_text(ui, ed),
-                    _ => {
-                        ui.columns(2, |cols| {
-                            show_text(&mut cols[0], ed);
-                            let ui = &mut cols[1];
-                            egui::ScrollArea::vertical().id_salt(("editeur_cote", ed.id)).auto_shrink([false, false]).show(ui, |ui| {
-                                if side == Side::Preview {
-                                    // Aperçu en direct, analysé seulement après un changement
-                                    if ed.md_cache.as_ref().map(|c| c.0) != Some(ed.version) {
-                                        ed.md_cache = Some((ed.version, markdown::parse(&ed.text)));
-                                    }
-                                    if let Some((_, blocks)) = &ed.md_cache {
-                                        markdown::show(ui, blocks);
-                                    }
-                                } else {
-                                    // Aide : chaque ligne s'insère d'un clic à l'endroit du curseur
-                                    ui.label(RichText::new(t!("Cliquez sur une ligne pour l'appliquer au texte sélectionné.")).weak());
-                                    ui.add_space(4.0);
-                                    egui::Grid::new(("aide_md", ed.id)).striped(true).spacing([10.0, 6.0]).show(ui, |ui| {
-                                        for act in MdAction::ALL {
-                                            let (name, syntax, note) = act.help();
-                                            if ui.button(name).clicked() {
-                                                help_click = Some(act);
-                                            }
-                                            ui.vertical(|ui| {
-                                                ui.label(RichText::new(syntax).monospace());
-                                                if !note.is_empty() {
-                                                    ui.label(RichText::new(note).small().weak());
-                                                }
-                                            });
-                                            ui.end_row();
-                                        }
-                                    });
-                                }
-                            });
-                        });
-                    }
+                });
+            };
+
+            // Aperçu en direct, analysé seulement après un changement
+            let show_preview = |ui: &mut egui::Ui, ed: &mut Editor| {
+                if ed.md_cache.as_ref().map(|c| c.0) != Some(ed.version) {
+                    ed.md_cache = Some((ed.version, markdown::parse(&ed.text)));
                 }
-            });
+                egui::ScrollArea::vertical().id_salt(("editeur_apercu", ed.id)).auto_shrink([false, false]).show(ui, |ui| {
+                    if let Some((_, blocks)) = &ed.md_cache {
+                        markdown::show(ui, blocks);
+                    }
+                });
+            };
+
+            // ---- Barre d'état, en bas
+            egui::TopBottomPanel::bottom(egui::Id::new(("editeur_etat", ed.id)))
+                .frame(egui::Frame::none().inner_margin(egui::Margin { left: 2.0, right: 2.0, top: 6.0, bottom: 0.0 }))
+                .show_inside(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let pill = |ui: &mut egui::Ui, text: String| {
+                            egui::Frame::none().fill(faint).rounding(10.0).inner_margin(egui::Margin::symmetric(8.0, 2.0)).show(ui, |ui| {
+                                ui.label(RichText::new(text).small());
+                            });
+                        };
+                        pill(ui, tf!("Ligne {}, colonne {}", ed.pos.0, ed.pos.1));
+                        pill(ui, format!("{} · {}", ed.enc.label(), ed.eol.label()));
+                        pill(ui, tf!("{} caractères", ed.stats.1));
+                        pill(ui, tf!("{} lignes", ed.stats.2));
+                        if ed.markdown {
+                            pill(ui, "Markdown".to_string());
+                        }
+                        if ed.dirty {
+                            ui.label(RichText::new(t!("Modifié")).small().color(ui.visuals().warn_fg_color));
+                        }
+                    });
+                });
+
+            // ---- Volet de droite : aperçu ou aide, séparé par une poignée qu'on peut tirer
+            if matches!(side, Side::Preview | Side::Help) {
+                egui::SidePanel::right(egui::Id::new(("editeur_cote", ed.id)))
+                    .resizable(true)
+                    .default_width((ui.available_width() * 0.5).max(200.0))
+                    .min_width(180.0)
+                    .frame(
+                        egui::Frame::none()
+                            .fill(paper_bg)
+                            .stroke(stroke)
+                            .rounding(6.0)
+                            .inner_margin(10.0)
+                            .outer_margin(egui::Margin { left: 8.0, right: 0.0, top: 0.0, bottom: 0.0 }),
+                    )
+                    .show_inside(ui, |ui| {
+                        if side == Side::Preview {
+                            pane_title(ui, t!("Aperçu"));
+                            show_preview(ui, ed);
+                        } else {
+                            pane_title(ui, t!("Aide Markdown"));
+                            ui.label(RichText::new(t!("Cliquez sur une ligne pour l'appliquer au texte sélectionné.")).small().weak());
+                            ui.add_space(6.0);
+                            egui::ScrollArea::vertical().id_salt(("editeur_aide", ed.id)).auto_shrink([false, false]).show(ui, |ui| {
+                                egui::Grid::new(("aide_md", ed.id)).striped(true).spacing([10.0, 6.0]).show(ui, |ui| {
+                                    for act in MdAction::ALL {
+                                        let (name, syntax, note) = act.help();
+                                        if ui.button(name).clicked() {
+                                            help_click = Some(act);
+                                        }
+                                        ui.vertical(|ui| {
+                                            ui.label(RichText::new(syntax).monospace());
+                                            if !note.is_empty() {
+                                                ui.label(RichText::new(note).small().weak());
+                                            }
+                                        });
+                                        ui.end_row();
+                                    }
+                                });
+                            });
+                        }
+                    });
+            }
+
+            // ---- Texte (ou aperçu seul), au centre
+            let center_bg = if side == Side::Full { paper_bg } else { text_bg };
+            egui::CentralPanel::default()
+                .frame(egui::Frame::none().fill(center_bg).stroke(stroke).rounding(6.0).inner_margin(egui::Margin::symmetric(6.0, 8.0)))
+                .show_inside(ui, |ui| {
+                    if side == Side::Full {
+                        pane_title(ui, t!("Aperçu"));
+                        show_preview(ui, ed);
+                    } else {
+                        if side != Side::None {
+                            pane_title(ui, "Markdown");
+                        }
+                        show_text(ui, ed);
+                    }
+                });
             if let Some(act) = help_click {
                 apply(ed, act);
             }
-
-            ui.separator();
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(tf!("Ligne {}, colonne {}", ed.pos.0, ed.pos.1)).small().weak());
-                ui.label(RichText::new(format!("{} · {}", ed.enc.label(), ed.eol.label())).small().weak());
-                ui.label(RichText::new(tf!("{} caractères", ed.text.chars().count())).small().weak());
-            });
         });
         // Pointeur sur la fenêtre : les touches sont pour l'éditeur (pas de Suppr qui
         // partirait sur les fichiers après un clic sur un bouton de l'éditeur)

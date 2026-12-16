@@ -300,6 +300,12 @@ Ctrl+plus, Ctrl+moins et Ctrl+0 arrivent par `handle_keys` (`Action::GridZoom`,
 glissière du menu de tri envoie `GridZoomSet`. Après chaque changement, la sélection
 est ramenée à l'écran.
 
+### Fenêtre de conflit
+
+Les descriptions des deux éléments (taille, date, nombre d'éléments d'un dossier) sont
+lues une fois par conflit (`Conflicts::info`) : avant, la fenêtre relisait le contenu des
+dossiers à chaque image, ce qui la figeait sur un gros dossier ou un disque réseau.
+
 ### Recherche à la frappe
 
 Comme Nautilus : dans `handle_keys`, quand aucun champ de saisie n'a la main
@@ -341,8 +347,15 @@ fichier) : `gio launch` et mimeapps.list le traitent comme une application.
 
 Chaque document ouvert est un `Editor` (app/editor_ui.rs) dessiné dans une
 `egui::Window` dans la fenêtre d'Arbora ; `editors_ui` les parcourt à chaque image.
-La zone de texte est un `TextEdit` multiligne avec un `layouter` (largeur infinie sans
-retour à la ligne). Pendant la saisie, `editor_focus` coupe les raccourcis du
+La fenêtre est découpée avec des panneaux egui dessinés à l'intérieur
+(`show_inside`) : barre d'état en bas (`TopBottomPanel`), volet de droite redimensionnable
+pour l'aperçu ou l'aide (`SidePanel`, sa poignée sert de séparation), texte au centre
+(`CentralPanel`), chacun avec son fond (champ de saisie pour le texte, fenêtre pour
+l'aperçu). La zone de texte est un `TextEdit` multiligne avec un `layouter` (largeur
+infinie sans retour à la ligne). Les numéros de ligne sont peints après coup dans une
+marge, à partir des rangées du `galley` (`ends_with_newline` marque la fin d'une ligne
+du fichier), et seulement pour les rangées visibles. Le nombre de caractères et de
+lignes est compté une fois par changement (`stats`, clé `version`), pas à chaque image. Pendant la saisie, `editor_focus` coupe les raccourcis du
 gestionnaire (`handle_keys`) ; les raccourcis de l'éditeur (Ctrl+S, F, B, I, K) sont
 pris avec `consume_shortcut` avant le `TextEdit`. La sélection se lit et s'écrit par
 `TextEdit::load_state` et `store_state` (`CCursorRange`, en caractères).
@@ -517,6 +530,13 @@ d'allocation pour les noms courants ; les niveaux 2 à 4 ne sont calculés qu'en
 d'égalité. `nautilus_sort` (app.rs) traduit les réglages de tri de Nautilus ;
 `Action::SortReset` y revient en vidant le tri propre à Arbora.
 
+`sorting::compare_items` est la comparaison complète d'une vue (appelée par
+`sort_list`) : dossiers d'abord si demandé, puis la chaîne. Avec « Dossiers toujours par
+nom » (`set_dirs_by_name`, booléen atomique, réglage `dossiers_par_nom`), les dossiers
+passent avant les fichiers et se comparent par `natural::compare` ; seuls les fichiers
+suivent la chaîne. `Action::DirsByName` change le réglage et retrie la vue et les
+colonnes ; `Action::SortReset` le remet à non.
+
 ### Recherche dans les sous-dossiers et « Partout »
 
 `search.rs` (sans dépendance d'interface) : `Query` lit le texte (mots et `#étiquettes`,
@@ -623,6 +643,13 @@ fichiers cachés ou une navigation relit tout, en gardant l'ancien contenu à l'
 attendant. Le cache ne garde que les colonnes affichées. Chaque colonne est une
 `ScrollArea` verticale virtualisée par `Geom`, identifiée par son dossier : elle garde
 sa position de défilement.
+
+En se déplaçant dans l'arbre (`navigate`, `go_back`, `go_forward`), `reuse_columns`
+évite toute colonne vide : le dossier quitté passe dans `col_cache` avec son contenu
+déjà lu (on est descendu), et le dossier atteint reprend sa liste du cache s'il était
+une colonne de gauche (lecture « douce », l'affichage reste en place pendant la
+relecture). Les clics tenus jusqu'à 2 s comptent comme des clics
+(`input_options.max_click_duration`, 0,8 s par défaut dans egui).
 
 Les clics passent par `column_clicks` : un dossier s'ouvre au premier clic
 (`Action::Open`), un fichier d'une colonne de gauche donne `Action::ColumnSelect`

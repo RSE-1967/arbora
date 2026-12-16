@@ -147,6 +147,19 @@ Nautilus qui s'applique ; « Tri de GNOME Fichiers » (« Tri par défaut » sou
 toujours présent dans le menu de la vue et coché quand il est actif, y revient après un
 tri choisi dans Arbora.
 
+GNOME Fichiers range les dossiers et les fichiers selon le même critère : triés par date,
+les dossiers restent en tête mais eux aussi par date. Arbora propose en plus, dans le
+même menu :
+
+- « Dossiers toujours par nom » : les dossiers restent en tête, de A à Z, et seuls les
+  fichiers suivent le tri choisi. Cette case place les dossiers en tête même si
+  « Dossiers avant les fichiers » est décoché.
+- « Dossiers par nom, fichiers récents en haut » : coche la case précédente et trie les
+  fichiers par date, du plus récent au plus ancien, en un clic. Pratique pour un dossier
+  de classe : les dossiers d'élèves dans l'ordre, les derniers fichiers rendus en haut.
+
+Ce choix est gardé ; « Tri de GNOME Fichiers » l'enlève.
+
 Le même menu choisit l'ordre des noms, sous « Ordre des noms » ; le choix est gardé :
 
 - « Comme GNOME Fichiers » (par défaut sous Linux) : « photo2 » vient avant « photo10 »,
@@ -339,13 +352,19 @@ système.
 Le fichier est réécrit sur place : il garde ses étiquettes et ses droits. Les fichiers
 de plus de 2 Mo et les fichiers binaires restent pour les applications du système.
 
-Pour le Markdown, une barre propose Titre, Sous-titre, Gras, Italique, Lien, Liste,
+L'éditeur affiche les numéros de ligne (la ligne du curseur ressort) ; un bouton les
+masque. En bas, la ligne et la colonne, l'encodage, les fins de ligne, le nombre de
+caractères et de lignes, et « Modifié » tant que le document n'est pas enregistré.
+
+Pour le Markdown, quatre boutons groupés choisissent l'affichage : Texte, Côte à côte
+(texte à gauche, aperçu à droite), Aperçu (lecture seule, sur toute la largeur) et Aide
+Markdown. Le texte a le fond d'un champ de saisie, l'aperçu et l'aide celui d'une
+page ; on déplace la séparation entre les deux en la tirant. Une barre propose Titre, Sous-titre, Gras, Italique, Lien, Liste,
 Numéros, Case, Citation, Code et Tableau. Chaque bouton s'applique au texte
 sélectionné, et un deuxième clic enlève la mise en forme. Sans sélection, il insère un
 exemple déjà sélectionné, prêt à être remplacé. Raccourcis : Ctrl+B (gras), Ctrl+I
-(italique), Ctrl+K (lien). À droite, « Aperçu » montre le résultat en direct, et
-« Aide Markdown » liste toute la syntaxe avec un exemple : un clic sur une ligne
-l'applique au texte.
+(italique), Ctrl+K (lien). L'aperçu suit la frappe en direct, et l'aide liste toute la
+syntaxe avec un exemple : un clic sur une ligne l'applique au texte.
 ### Copier, couper, confirmer
 
 Un élément copié (Ctrl+C) reçoit une pastille de copie sur son icône. Un élément coupé

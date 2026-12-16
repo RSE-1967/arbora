@@ -99,6 +99,14 @@
     <display_length compare="ge">720</display_length>
   </requires>
   <releases>
+    <release version="1.19.0" date="2026-12-16">
+      <description>
+        <p>A more modern text editor: line numbers, a clear split between the text and the Markdown preview with a handle to resize it, a reading mode, and a status bar with line, column, encoding and size.</p>
+        <p>New sort option: folders always by name, with files sorted by the chosen criterion, for example newest first.</p>
+        <p>Column view: clicking a folder no longer leaves a column empty while it is read again, and a slow click is no longer ignored.</p>
+        <p>The name conflict dialog no longer reads folder contents at every frame, which could make it slow on large folders or network drives.</p>
+      </description>
+    </release>
     <release version="1.18.0" date="2026-12-16">
       <description>
         <p>Like in GNOME Files, typing in the file list opens the search with the typed letters.</p>

@@ -711,6 +711,11 @@ pub const T: &[[&str; 4]] = &[
     ["Comme l'Explorateur Windows", "Like Windows Explorer", "Wie der Windows-Explorer", "Come Esplora file di Windows"],
     ["« rapport.pdf » avant « rapport (2).pdf » ; la ponctuation est ignorée", "“report.pdf” before “report (2).pdf”; punctuation is ignored", "„bericht.pdf“ vor „bericht (2).pdf“; Satzzeichen werden ignoriert", "«rapporto.pdf» prima di «rapporto (2).pdf»; la punteggiatura è ignorata"],
     ["Signes, puis chiffres, puis lettres : « _brouillon » et « 2024 » avant « avril »", "Symbols, then digits, then letters: “_draft” and “2024” before “april”", "Zeichen, dann Ziffern, dann Buchstaben: „_entwurf“ und „2024“ vor „april“", "Simboli, poi cifre, poi lettere: «_bozza» e «2024» prima di «aprile»"],
+    // Dossiers toujours par nom
+    ["Dossiers toujours par nom", "Folders always by name", "Ordner immer nach Name", "Cartelle sempre per nome"],
+    ["Les dossiers restent en tête, de A à Z ; seuls les fichiers suivent le tri choisi", "Folders stay on top, from A to Z; only files follow the chosen sort", "Ordner bleiben oben, von A bis Z; nur Dateien folgen der gewählten Sortierung", "Le cartelle restano in cima, dalla A alla Z; solo i file seguono l'ordinamento scelto"],
+    ["Dossiers par nom, fichiers récents en haut", "Folders by name, recent files on top", "Ordner nach Name, neueste Dateien oben", "Cartelle per nome, file recenti in alto"],
+    ["Les dossiers de A à Z, puis les fichiers du plus récent au plus ancien", "Folders from A to Z, then files from newest to oldest", "Ordner von A bis Z, dann Dateien von neu nach alt", "Cartelle dalla A alla Z, poi i file dal più recente al più vecchio"],
     // Glisser vers une autre application (Windows)
     ["1 élément copié vers l'autre application", "1 item copied to the other application", "1 Element in die andere Anwendung kopiert", "1 elemento copiato nell'altra applicazione"],
     ["{} éléments copiés vers l'autre application", "{} items copied to the other application", "{} Elemente in die andere Anwendung kopiert", "{} elementi copiati nell'altra applicazione"],
@@ -804,4 +809,8 @@ pub const T: &[[&str; 4]] = &[
     ["Colonne 1", "Column 1", "Spalte 1", "Colonna 1"],
     ["Colonne 2", "Column 2", "Spalte 2", "Colonna 2"],
     ["texte", "text", "Text", "testo"],
+    // Éditeur, présentation
+    ["Numéros de ligne", "Line numbers", "Zeilennummern", "Numeri di riga"],
+    ["Côte à côte", "Side by side", "Nebeneinander", "Affiancati"],
+    ["{} lignes", "{} lines", "{} Zeilen", "{} righe"],
 ];

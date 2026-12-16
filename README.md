@@ -47,7 +47,7 @@ Windows 11 conventions on Windows. Formerly known as RSE-FS.
 |---|---|
 | **Previews** | Images, PDF, `.docx`, `.xlsx`, `.odt`, `.ods`, `.odp`, old `.doc` and `.xls`, text and code, formatted Markdown, archives. Press Space for a quick look, like on macOS. |
 | **Views** | List, grid with adjustable icon size, and Finder-style columns. |
-| **Everyday work** | Tabs, search in the folder, its subfolders or everywhere (results appear while searching), sorting by several criteria at once, undo, background copies, drag and drop (on Windows also out to the browser, Outlook or Teams), starred files, cut and copy markers. |
+| **Everyday work** | Tabs, search in the folder, its subfolders or everywhere (results appear while searching), sorting by several criteria at once (folders can stay sorted by name while files are sorted by date), undo, background copies, drag and drop (on Windows also out to the browser, Outlook or Teams), starred files, cut and copy markers. |
 | **Tags** | Ready-made status tags (To do, Done…), tags in 16 colours on files and folders (8 shared with the Finder, 8 only recognised in Arbora), a rules file for your own vocabulary, suggestions from file names, folders and document text, a view of everything with a tag, `#exams` search. Compatible with Dolphin (KDE) on Linux; kept in a local index on USB sticks and SharePoint. |
 | **Create** | New text, Markdown, Word, Excel and LibreOffice documents straight from the context menu. |
 | **Archives** | Extract and compress ZIP, tar.gz, tar.xz, tar.zst and 7z. |

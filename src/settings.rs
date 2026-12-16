@@ -57,6 +57,8 @@ pub struct Settings {
     pub columns_view: bool,
     /// Taille des icônes de la grille en pixels ; 0 = celle de GNOME (Nautilus)
     pub grid_icon: u32,
+    /// Dossiers toujours en tête et par nom, quel que soit le tri des fichiers
+    pub dirs_by_name: bool,
     /// Barre « Trier par … puis … » au-dessus de la grille et des colonnes
     pub sort_bar: bool,
     /// Portée de la recherche : « dossier », « sous-dossiers » ou « partout »
@@ -96,6 +98,7 @@ impl Default for Settings {
             text_editor: "systeme".into(),
             columns_view: false,
             grid_icon: 0,
+            dirs_by_name: false,
             sort_bar: false,
             search_scope: "dossier".into(),
             search_roots: Vec::new(),
@@ -179,6 +182,7 @@ impl Settings {
                 "editeur_texte" => s.text_editor = v.to_string(),
                 "vue_colonnes" => flag(&mut s.columns_view),
                 "taille_icones_grille" => s.grid_icon = v.parse().unwrap_or(0).min(512),
+                "dossiers_par_nom" => flag(&mut s.dirs_by_name),
                 "barre_tri" => flag(&mut s.sort_bar),
                 "portee_recherche" => s.search_scope = v.to_string(),
                 "recherche_partout" => {
@@ -240,6 +244,7 @@ impl Settings {
              editeur_texte = {text_editor}\n\
              vue_colonnes = {}\n\
              taille_icones_grille = {}\n\
+             dossiers_par_nom = {}\n\
              barre_tri = {}\n\
              portee_recherche = {}\n\
              recherche_partout = {roots}\n\
@@ -267,6 +272,7 @@ impl Settings {
             self.sort,
             b(self.columns_view),
             self.grid_icon,
+            b(self.dirs_by_name),
             b(self.sort_bar),
             self.search_scope,
             self.search_exclude,
@@ -316,6 +322,7 @@ mod tests {
         s.columns_view = true;
         s.grid_icon = 128;
         s.sort_bar = true;
+        s.dirs_by_name = true;
         s.language = "de".into();
         s.tabs = vec![PathBuf::from("/home/a/Cours"), PathBuf::from("/home/a/Mes documents")];
         s.search_scope = "partout".into();

@@ -11,6 +11,7 @@
 //! La chaîne s'écrit en texte dans les préférences : `type+,date-,nom+`.
 
 use std::cmp::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering as Mem};
 use std::time::SystemTime;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +73,35 @@ pub trait Sortable {
 }
 
 pub const MAX_LEVELS: usize = 4;
+
+/// Dossiers toujours en tête et par nom (A à Z), les fichiers suivant la chaîne de
+/// tri. Exemple : dossiers d'élèves dans l'ordre, derniers fichiers rendus en haut.
+/// Réglage global lu à chaque comparaison (une lecture atomique, sans verrou).
+static DIRS_BY_NAME: AtomicBool = AtomicBool::new(false);
+
+pub fn set_dirs_by_name(on: bool) {
+    DIRS_BY_NAME.store(on, Mem::Relaxed);
+}
+
+pub fn dirs_by_name() -> bool {
+    DIRS_BY_NAME.load(Mem::Relaxed)
+}
+
+/// Comparaison complète d'une vue : dossiers d'abord si demandé, puis la chaîne.
+/// Avec « dossiers par nom », les dossiers passent toujours avant les fichiers et
+/// se classent par nom ; seuls les fichiers suivent la chaîne.
+pub fn compare_items<T: Sortable>(chain: &SortChain, a: &T, b: &T, dirs_first: bool) -> Ordering {
+    if dirs_by_name() {
+        return match (a.is_dir(), b.is_dir()) {
+            (true, true) => crate::natural::compare(a.name(), b.name()),
+            (true, false) => Ordering::Less,
+            (false, true) => Ordering::Greater,
+            (false, false) => chain.compare(a, b),
+        };
+    }
+    let dirs = if dirs_first { b.is_dir().cmp(&a.is_dir()) } else { Ordering::Equal };
+    dirs.then_with(|| chain.compare(a, b))
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SortChain(Vec<Level>);
@@ -279,5 +309,21 @@ mod tests {
         assert_eq!(SortChain::parse("date-,date+").unwrap().levels().len(), 1);
         assert!(SortChain::parse("couleur").is_none());
         assert!(SortChain::parse("").is_none());
+    }
+
+    #[test]
+    fn dossiers_par_nom_fichiers_par_date() {
+        let d = |n: &str, days| F { key: n.into(), kind: "Dossier", size: 0, days, dir: true };
+        let mut v = vec![f("ancien.pdf", "PDF", 1), d("zoé", 9), f("recent.pdf", "PDF", 9), d("anna", 1), f("milieu.pdf", "PDF", 5)];
+        let c = SortChain::single(SortBy::Modified); // date, plus récent d'abord
+        set_dirs_by_name(true);
+        v.sort_by(|a, b| compare_items(&c, a, b, false));
+        set_dirs_by_name(false);
+        let noms: Vec<&str> = v.iter().map(|x| x.key.as_str()).collect();
+        assert_eq!(noms, ["anna", "zoé", "recent.pdf", "milieu.pdf", "ancien.pdf"]);
+        // Sans l'option : dossiers en tête mais eux aussi par date
+        v.sort_by(|a, b| compare_items(&c, a, b, true));
+        let noms: Vec<&str> = v.iter().map(|x| x.key.as_str()).collect();
+        assert_eq!(noms, ["zoé", "anna", "recent.pdf", "milieu.pdf", "ancien.pdf"]);
     }
 }
