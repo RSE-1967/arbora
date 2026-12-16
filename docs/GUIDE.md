@@ -164,7 +164,9 @@ La recherche ignore aussi accents et majuscules : « ecole » trouve « École �
 
 ### Recherche
 
-Ctrl+F (ou la loupe) ouvre le champ de recherche. Trois boutons, à droite du champ,
+Comme dans GNOME Fichiers, il suffit de taper au clavier dans la liste : le champ de
+recherche s'ouvre avec les lettres tapées. L'espace seul reste l'aperçu rapide, et Échap
+ferme la recherche. Ctrl+F (ou la loupe) ouvre aussi le champ de recherche. Trois boutons, à droite du champ,
 choisissent où chercher ; le choix est retenu :
 
 - **Ce dossier** : filtre la liste affichée, instantanément ;
@@ -695,6 +697,7 @@ une fois avec l'application Cryptomator, qui le met à jour.
 | Ctrl+H | Fichiers cachés |
 | Ctrl+L | Saisir un chemin |
 | Ctrl+F | Rechercher (dans le dossier, les sous-dossiers ou partout) |
+| Une lettre | Ouvrir la recherche avec cette lettre |
 | Ctrl+D | Ajouter le dossier aux signets |
 | Ctrl+1, Ctrl+2, Ctrl+3 | Vue en liste, en grille, en colonnes |
 | Ctrl+plus, Ctrl+moins, Ctrl+molette | Icônes de la grille plus grandes, plus petites |

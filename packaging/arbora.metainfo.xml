@@ -99,6 +99,11 @@
     <display_length compare="ge">720</display_length>
   </requires>
   <releases>
+    <release version="1.18.0" date="2026-12-16">
+      <description>
+        <p>Like in GNOME Files, typing in the file list opens the search with the typed letters.</p>
+      </description>
+    </release>
     <release version="1.17.0" date="2026-12-15">
       <description>
         <p>Arbora has its own text editor for notes, Markdown and code. It reads and saves UTF-8, UTF-16, ISO-8859-1 and Windows-1252, with Linux or Windows line endings, and has find and replace.</p>

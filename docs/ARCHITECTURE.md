@@ -300,6 +300,14 @@ Ctrl+plus, Ctrl+moins et Ctrl+0 arrivent par `handle_keys` (`Action::GridZoom`,
 glissière du menu de tri envoie `GridZoomSet`. Après chaque changement, la sélection
 est ramenée à l'écran.
 
+### Recherche à la frappe
+
+Comme Nautilus : dans `handle_keys`, quand aucun champ de saisie n'a la main
+(`wants_keyboard_input`, éditeur, boîtes) et sans Ctrl ni Alt, les événements
+`Event::Text` ouvrent la recherche et s'ajoutent à `search` ; le champ prend la main
+avec le curseur placé à la fin (`TextEdit::store_state`). L'espace seul reste l'aperçu
+rapide. La recherche suit ensuite son cours normal (`search_tick`, portée choisie).
+
 ### Ouverture d'un fichier
 
 `open_file` ne lance plus rien à l'aveugle. Sous Linux, un fil appelle

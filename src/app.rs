@@ -4460,6 +4460,33 @@ impl FileManager {
                 actions.push(Action::Deselect);
             }
         }
+        // Frappe dans la liste : la recherche s'ouvre avec ce qui est tapé, comme dans
+        // GNOME Fichiers. Les raccourcis (Ctrl, Alt) ne comptent pas, et l'espace seul
+        // reste l'aperçu rapide.
+        // Un autre champ de saisie a la main (étiquettes, renommage…) : il garde la frappe
+        let other_field = ctx.wants_keyboard_input();
+        let typed: String = ctx.input(|i| {
+            if other_field || i.modifiers.command || i.modifiers.ctrl || i.modifiers.alt {
+                return String::new();
+            }
+            i.events
+                .iter()
+                .filter_map(|e| match e {
+                    egui::Event::Text(t) => Some(t.as_str()),
+                    _ => None,
+                })
+                .collect::<String>()
+                .chars()
+                .filter(|c| !c.is_control())
+                .collect()
+        });
+        if !typed.trim().is_empty() {
+            self.quicklook = false;
+            self.searching = true;
+            self.search.push_str(&typed);
+            self.search_focus = true;
+            return;
+        }
         if k.space {
             actions.push(Action::QuickLook);
         }
@@ -4668,6 +4695,11 @@ impl FileManager {
                 if self.search_focus {
                     r.request_focus();
                     self.search_focus = false;
+                    // Curseur à la fin : la frappe continue après les lettres déjà tapées
+                    let mut st = egui::TextEdit::load_state(ui.ctx(), search_id()).unwrap_or_default();
+                    let end = egui::text::CCursor::new(self.search.chars().count());
+                    st.cursor.set_char_range(Some(egui::text::CCursorRange::one(end)));
+                    egui::TextEdit::store_state(ui.ctx(), search_id(), st);
                 }
                 if let (Some(run), true) = (&self.search_run, search::is_search_path(&current)) {
                     let n = self.entries.len();
