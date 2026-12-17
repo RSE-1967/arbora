@@ -795,7 +795,9 @@ passent au fichier suivant, Page ↑ et Page ↓ changent de page, Espace ou Éc
 ### Windows et macOS
 
 Sous Windows, la suppression utilise la Corbeille de Windows et les disques C:, D:…
-apparaissent dans la barre latérale. Sous macOS, la corbeille du Finder est utilisée.
+apparaissent dans la barre latérale, avec les dossiers synchronisés que l'Explorateur
+montre dans son volet de gauche : kDrive, OneDrive, Nextcloud, Dropbox… Sous macOS, la
+corbeille du Finder est utilisée.
 
 « Ouvrir avec une autre application » affiche sous Windows la liste des programmes que
 Windows propose pour ce type de fichier, plus Bloc-notes, Paint et Edge. « Parcourir… »

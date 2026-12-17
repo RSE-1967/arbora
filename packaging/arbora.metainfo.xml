@@ -99,6 +99,11 @@
     <display_length compare="ge">720</display_length>
   </requires>
   <releases>
+    <release version="1.19.1" date="2026-12-17">
+      <description>
+        <p>Windows: kDrive, OneDrive and other synced folders shown in the File Explorer navigation pane now appear in the sidebar, also when their name has accents.</p>
+      </description>
+    </release>
     <release version="1.19.0" date="2026-12-16">
       <description>
         <p>A more modern text editor: line numbers, a clear split between the text and the Markdown preview with a handle to resize it, a reading mode, and a status bar with line, column, encoding and size.</p>

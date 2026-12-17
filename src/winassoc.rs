@@ -343,8 +343,35 @@ fn reg(args: &[&str]) -> String {
         .args(args)
         .creation_flags(CREATE_NO_WINDOW)
         .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .map(|o| console_text(&o.stdout))
         .unwrap_or_default()
+}
+
+/// Texte écrit par un outil en ligne de commande (`reg`…). Windows l'écrit dans la
+/// page de code OEM (850 en Suisse), pas en UTF-8 : sans conversion, un dossier
+/// « kDrive École » devenait « kDrive �cole » et n'était plus trouvé.
+#[cfg(windows)]
+pub fn console_text(b: &[u8]) -> String {
+    if let Ok(s) = std::str::from_utf8(b) {
+        return s.to_string();
+    }
+    extern "system" {
+        fn GetOEMCP() -> u32;
+        fn MultiByteToWideChar(cp: u32, flags: u32, src: *const u8, len: i32, dst: *mut u16, cap: i32) -> i32;
+    }
+    let len = b.len().min(i32::MAX as usize) as i32;
+    // SAFETY : tampons valides, tailles données à Windows
+    unsafe {
+        let cp = GetOEMCP();
+        let n = MultiByteToWideChar(cp, 0, b.as_ptr(), len, std::ptr::null_mut(), 0);
+        if n <= 0 {
+            return String::from_utf8_lossy(b).into_owned();
+        }
+        let mut w = vec![0u16; n as usize];
+        let n = MultiByteToWideChar(cp, 0, b.as_ptr(), len, w.as_mut_ptr(), n);
+        w.truncate(n.max(0) as usize);
+        String::from_utf16_lossy(&w)
+    }
 }
 
 #[cfg(windows)]

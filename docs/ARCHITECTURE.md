@@ -138,6 +138,7 @@ bouton Annuler lève un drapeau atomique que la copie vérifie à chaque mégaoc
 | `gnome.rs` | réglages GNOME et Nautilus, signets, fichiers récents, dates | oui |
 | `apps.rs` | applications installées, associations de types, terminal | oui |
 | `winassoc.rs` | « Ouvrir avec » sous Windows : registre, associations propres à Arbora | oui |
+| `cloudsync.rs` | dossiers synchronisés de Windows (kDrive, OneDrive…) pour la barre latérale | oui |
 | `favorites.rs` | favoris | oui |
 | `tags.rs` | étiquettes : attribut `user.xdg.tags`, flux NTFS, index local | oui |
 | `network.rs` | partages réseau avec `gio` | oui |
@@ -441,6 +442,19 @@ reconnaissent les deux (`sp_target`) et montent avant d'ouvrir. Le montage à l'
 de session est un raccourci `~/.config/autostart/arbora-sharepoint.desktop` qui lance
 `arbora --mount-sharepoint`, tenu à jour à chaque enregistrement. Linux seulement
 (`sharepoint::supported`).
+
+### Dossiers synchronisés (Windows)
+
+kDrive, OneDrive ou Nextcloud ne créent pas de lettre de disque : l'Explorateur les
+montre dans son volet de navigation. `cloudsync::folders` lit les deux listes de
+Windows avec `reg query`, dans le fil qui prépare la barre latérale (`side_items`) :
+les racines des fichiers à la demande (`SyncRootManager\…\UserSyncRoots`, valeur par
+compte) et les entrées épinglées du volet (`Desktop\NameSpace\{CLSID}`, dossier dans
+`Classes\CLSID\{CLSID}\Instance\InitPropertyBag\TargetFolderPath`). Les variables
+(%USERPROFILE%) sont remplacées, les doublons écartés, et seuls les dossiers accessibles
+restent. La sortie de `reg` est dans la page de code OEM (850 en Suisse) :
+`winassoc::console_text` la convertit, sinon un chemin accentué n'était plus trouvé.
+`cloudsync::parse` est testé sur des sorties de `reg` réelles.
 
 ### Glisser vers une autre application (Windows)
 

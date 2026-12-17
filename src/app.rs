@@ -9261,6 +9261,10 @@ fn side_items(with_recent: bool, with_network: bool, sp: Vec<(String, PathBuf)>,
         let icon = if removable { "drive-removable-media-symbolic" } else { "drive-harddisk-symbolic" };
         push(icon.into(), "💽", &label, Some(path), 2);
     }
+    // Windows : dossiers synchronisés (kDrive, OneDrive…) du volet de l'Explorateur
+    for (label, path) in crate::cloudsync::folders() {
+        push("folder-remote-symbolic".into(), "☁", &label, Some(path), 2);
+    }
     // Partages réseau connectés (les mêmes que dans Nautilus)
     for (label, path) in network::mounted() {
         push("folder-remote-symbolic".into(), "🖧", &label, Some(path), 2);

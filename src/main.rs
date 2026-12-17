@@ -15,6 +15,7 @@ mod app;
 mod archive;
 mod builtin_icons;
 mod apps;
+mod cloudsync;
 mod create;
 mod cryptomator;
 mod desktop;
